@@ -74,13 +74,6 @@ export function createMiniCooper(options = {}) {
   add(box(W - 0.06, 0.48, 0.92), mats.body, 0, 0.5, 1.12, 0.07);
   for (const xOff of [-0.56, 0.56]) {
     add(box(0.36, 0.52, 0.95), mats.body, xOff, 0.53, 1.1);
-    for (const zWheel of [1.05, -1.02]) {
-      const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 10, 1, false, 0, Math.PI), mats.darkGrill);
-      arch.rotation.z = Math.PI / 2;
-      arch.rotation.y = Math.PI / 2;
-      arch.position.set(xOff > 0 ? W / 2 + 0.01 : -W / 2 - 0.01, 0.28, zWheel);
-      car.add(arch);
-    }
   }
 
   // Две белые полосы на капоте

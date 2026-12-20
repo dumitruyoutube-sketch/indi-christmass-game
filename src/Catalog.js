@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { toon } from './Toon.js';
 import { createChristmasVW } from './Bus.js';
 import { createCyberpunkCar } from './Car.js';
+import { createPedestrian } from './Pedestrians.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
-import { createFachwerkHouse } from './Fachwerk.js';
+import { createFachwerkHouse, mergeSettings } from './Fachwerk.js';
 import { createStreetLamp } from './Lamp.js';
 import { CITY_STYLES, SHOPS } from './City.js';
 import { createBuilding, createChurch, createTree, createSnowman } from './District.js';
@@ -64,6 +65,7 @@ export const CATEGORIES = [
   { id: 'houses', title: 'Дома и здания', icon: '🏠' },
   { id: 'lights', title: 'Освещение', icon: '🏮' },
   { id: 'nature', title: 'Природа и декор', icon: '🎄' },
+  { id: 'people', title: 'Люди', icon: '🚶' },
   { id: 'streets', title: 'Дороги и тротуары', icon: '🛣' },
 ];
 
@@ -273,6 +275,20 @@ export const ENTRIES = [
     create: (v) => createSnowman({ hatColor: hex(v.hat), scarfColor: hex(v.scarf), noseColor: hex(v.nose), snowColor: hex(v.snow), scale: v.scale }),
   },
   {
+    cat: 'people',
+    name: 'Пешеход',
+    desc: 'Горожанин в зимней одежде: пальто, шарф, шапка. Гуляет по тротуарам, ждёт машины на переходах; если его сбить, падает и встаёт.',
+    params: [
+      color('coat', 'Пальто', '#c0392b'),
+      color('accent', 'Шарф и шапка', '#f4c20d'),
+      color('pants', 'Штаны', '#263238'),
+      color('skin', 'Кожа', '#f1c8a5'),
+      range('stride', 'Шаг', 0, 0.9, 0.05, 0.5),
+      range('scale', 'Рост', 0.6, 1.6, 0.05, 1),
+    ],
+    create: (v) => finish(createPedestrian({ coat: hex(v.coat), accent: hex(v.accent), pants: hex(v.pants), skin: hex(v.skin) }, v.stride), v),
+  },
+  {
     cat: 'nature',
     name: 'Подарки',
     desc: 'Коробки с лентами и бантами; лежат под ёлками.',
@@ -446,6 +462,85 @@ export class CatalogView {
     this.idle = 99; // секунд с последнего ручного вращения
     this.night = false;
     this.stats = { meshes: 0, triangles: 0 };
+    this.raycaster = new THREE.Raycaster();
+    this.selected = null;
+    this.undoStack = [];
+    this.outline = new THREE.Box3Helper(new THREE.Box3(), 0xffd23b);
+    this.outline.material.depthTest = false;
+    this.outline.renderOrder = 999;
+    this.outline.visible = false;
+    this.scene.add(this.outline);
+  }
+
+  // ---- Редактирование: выбор элемента кликом, удаление по Del
+  // Элемент — ближайший к модели узел иерархии (колесо, багажник, окно...), у которого есть соседи;
+  // повторный клик по выбранному спускается на уровень ниже, вплоть до отдельного меша.
+  pick(ndcX, ndcY) {
+    if (!this.model) return null;
+    this.raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.camera);
+    this.raycaster.camera = this.camera;
+    const hit = this.raycaster.intersectObject(this.model, true).find((h) => h.object.isMesh && h.object.visible);
+    if (!hit) { this.select(null); return null; }
+    // путь от модели к мешу; обёртки с единственным ребёнком пропускаем
+    const path = [];
+    for (let o = hit.object; o && o !== this.model; o = o.parent) path.unshift(o);
+    const levels = path.filter((o, i) => i === path.length - 1 || o.parent.children.length > 1);
+    if (!levels.length) levels.push(hit.object);
+    const cur = this.selected ? levels.indexOf(this.selected) : -2;
+    let next = cur === -2 || cur === -1 ? levels[0] : levels[cur + 1] || levels[0];
+    this.select(next);
+    return next;
+  }
+
+  select(obj) {
+    this.selected = obj;
+    this.updateOutline();
+  }
+
+  updateOutline() {
+    if (!this.selected) { this.outline.visible = false; return; }
+    this.selected.updateWorldMatrix(true, true);
+    this.outline.box.setFromObject(this.selected);
+    this.outline.visible = !this.outline.box.isEmpty();
+  }
+
+  deleteSelected() {
+    const el = this.selected;
+    if (!el || !el.parent) return false;
+    const parent = el.parent;
+    this.undoStack.push({ el, parent, index: parent.children.indexOf(el) });
+    parent.remove(el);
+    this.select(null);
+    this.stats = this.computeStats();
+    return true;
+  }
+
+  undo() {
+    const last = this.undoStack.pop();
+    if (!last) return false;
+    last.parent.add(last.el);
+    last.parent.children.splice(last.parent.children.indexOf(last.el), 1);
+    last.parent.children.splice(last.index, 0, last.el);
+    this.select(last.el);
+    this.stats = this.computeStats();
+    return true;
+  }
+
+  // Число мешей и треугольников в выбранном элементе
+  countOf(root) {
+    let meshes = 0;
+    let tris = 0;
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      meshes++;
+      const g = o.geometry;
+      tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    });
+    return { meshes, triangles: Math.round(tris) };
+  }
+
+  computeStats() {
+    return this.model ? this.countOf(this.model) : { meshes: 0, triangles: 0 };
   }
 
   setNight(n) {
@@ -468,7 +563,13 @@ export class CatalogView {
   // values — значения параметров; keepCamera — не сбрасывать ракурс при перестройке по параметру
   show(entry, values = {}, keepCamera = false) {
     this.clear();
-    const model = entry.create(values);
+    mergeSettings.skip = true;
+    let model;
+    try {
+      model = entry.create(values);
+    } finally {
+      mergeSettings.skip = false;
+    }
     shadowAll(model);
     this.holder.add(model);
     this.model = model;
@@ -491,22 +592,15 @@ export class CatalogView {
     this.sun.position.set(this.radius * 2.2, this.radius * 3.2, this.radius * 1.6);
     this.sun.target.position.copy(this.center);
 
-    // Статистика модели
-    let meshes = 0;
-    let tris = 0;
-    model.traverse((o) => {
-      if (!o.isMesh) return;
-      meshes++;
-      const g = o.geometry;
-      tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
-    });
-    this.stats = { meshes, triangles: Math.round(tris) };
+    this.stats = this.computeStats();
     this.size = size;
     if (!keepCamera) this.idle = 99;
     return this.stats;
   }
 
   clear() {
+    this.select(null);
+    this.undoStack.length = 0;
     if (!this.model) return;
     this.holder.remove(this.model);
     this.model.traverse((o) => {

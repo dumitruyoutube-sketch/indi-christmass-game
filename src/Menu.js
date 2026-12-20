@@ -110,7 +110,7 @@ export class Menu {
         <div class="body">
           <nav></nav>
           <section class="stage">
-            <div class="view"><div class="hint">Мышь — вращать · колесо — приблизить</div></div>
+            <div class="view"><div class="hint">Мышь — вращать · колесо — приблизить · клик — выбрать элемент (ещё клик — глубже) · Del — удалить · Ctrl+Z — вернуть</div></div>
             <div class="info">
               <div class="text"><h4></h4><p></p><div class="stats"></div></div>
               <div class="tools"><button data-act="night">☾ Ночью</button></div>
@@ -159,7 +159,7 @@ export class Menu {
     // Вращение модели мышью/пальцем и зум колесом
     let drag = null;
     this.viewEl.addEventListener('pointerdown', (e) => {
-      drag = { x: e.clientX, y: e.clientY };
+      drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
       this.viewEl.setPointerCapture(e.pointerId);
       this.viewEl.classList.add('drag');
     });
@@ -170,7 +170,15 @@ export class Menu {
       drag.y = e.clientY;
     });
     const end = () => { drag = null; this.viewEl.classList.remove('drag'); };
-    this.viewEl.addEventListener('pointerup', end);
+    // Клик без движения — выбор элемента модели
+    this.viewEl.addEventListener('pointerup', (e) => {
+      if (drag && this.catalog && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) {
+        const r = this.viewEl.getBoundingClientRect();
+        this.catalog.pick(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+        this.updateStats();
+      }
+      end();
+    });
     this.viewEl.addEventListener('pointercancel', end);
     this.viewEl.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -178,6 +186,18 @@ export class Menu {
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
+      if (this.open && this.view === 'catalog' && this.catalog && !(e.target instanceof HTMLInputElement && ['text', 'number'].includes(e.target.type))) {
+        if (e.code === 'Delete' || e.code === 'Backspace') {
+          e.preventDefault();
+          if (this.catalog.deleteSelected()) this.updateStats();
+          return;
+        }
+        if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          if (this.catalog.undo()) this.updateStats();
+          return;
+        }
+      }
       if (e.code !== 'Escape' || e.repeat) return;
       if (!this.open) this.openMenu();
       else if (this.view === 'catalog') this.showMain();
@@ -291,10 +311,22 @@ export class Menu {
     const stats = this.catalog.show(entry, this.values[this.current], keepCamera);
     this.nameEl.textContent = entry.name;
     this.descEl.textContent = entry.desc;
-    const s = this.catalog.size;
-    this.statsEl.textContent = `Мешей: ${stats.meshes} · Треугольников: ${stats.triangles.toLocaleString('ru-RU')} · Размер: ${s.x.toFixed(1)} × ${s.y.toFixed(1)} × ${s.z.toFixed(1)}`;
+    this.updateStats();
     const active = this.navEl.querySelector('button.active');
     if (active) active.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Строка статистики: вся модель и выбранный элемент
+  updateStats() {
+    const c = this.catalog;
+    const s = c.size;
+    const st = c.stats;
+    let text = `Мешей: ${st.meshes} · Треугольников: ${st.triangles.toLocaleString('ru-RU')} · Размер: ${s.x.toFixed(1)} × ${s.y.toFixed(1)} × ${s.z.toFixed(1)}`;
+    if (c.selected) {
+      const sel = c.countOf(c.selected);
+      text += ` · Выбрано: ${c.selected.name || c.selected.type} (мешей ${sel.meshes}) — Del удалить`;
+    }
+    this.statsEl.textContent = text;
   }
 
   buildControls(entry, vals) {

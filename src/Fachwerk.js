@@ -68,7 +68,11 @@ function createWindow(mats, lit, withSill) {
 }
 
 // Склеивает все меши группы по материалам: ~6 мешей на дом вместо сотен
+// В каталоге модели строятся без склейки, чтобы их части можно было выбирать и удалять
+export const mergeSettings = { skip: false };
+
 export function mergeByMaterial(root) {
+  if (mergeSettings.skip) return root;
   root.updateMatrixWorld(true);
   const buckets = new Map();
   root.traverse((o) => {
@@ -226,7 +230,7 @@ export function createFachwerkHouse(rng, opts = {}) {
   const shopBulbMesh = buildBulbMesh(shopBulbs);
   if (shopBulbMesh) group.add(shopBulbMesh);
   group.userData.height = currentY + roofH; // для коллизии камеры
-  root.traverse((o) => o.geometry && o.geometry.dispose());
+  if (!mergeSettings.skip) root.traverse((o) => o.geometry && o.geometry.dispose());
 
   const maxW = p.width + (p.floors - 1) * p.overhang;
   const maxD = p.depth + (p.floors - 1) * p.overhang;

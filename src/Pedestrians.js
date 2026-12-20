@@ -227,3 +227,25 @@ export class Pedestrians {
     });
   }
 }
+
+// Одиночная модель человека (для каталога): те же части, что у пешеходов города.
+// colors: {coat, accent, pants, skin}; stride — размах шага в радианах (0 — стоит)
+export function createPedestrian(colors = {}, stride = 0.5) {
+  const c = { coat: COATS[0], accent: ACCENT[0], pants: PANTS[0], skin: SKIN[0], ...colors };
+  const group = new THREE.Group();
+  for (const part of PARTS) {
+    const mesh = new THREE.Mesh(part.geo(), toon(c[part.color || colorOf[part.key]]));
+    if (part.pivot) {
+      const [px, py, pz] = part.pivot;
+      mesh.geometry.translate(-px, -py, -pz);
+      mesh.position.set(px, py, pz);
+      mesh.rotation.x = stride * part.swing;
+    }
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  group.scale.setScalar(SCALE);
+  const holder = new THREE.Group();
+  holder.add(group);
+  return holder;
+}
