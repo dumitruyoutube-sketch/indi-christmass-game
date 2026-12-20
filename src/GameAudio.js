@@ -400,6 +400,43 @@ export class GameAudio {
     });
   }
 
+  // Сирена: непрерывный «вой»; level — громкость, on=false — выключить
+  siren(on, level = 0.06) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    if (on) {
+      if (!this.sirenNode) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = 900;
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 0.6;
+        const lg = ctx.createGain();
+        lg.gain.value = 340;
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = 1700;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        o.connect(f);
+        f.connect(g);
+        g.connect(this.master);
+        o.start();
+        lfo.start();
+        this.sirenNode = { o, lfo, g };
+      }
+      this.sirenNode.g.gain.setTargetAtTime(level, ctx.currentTime, 0.12);
+    } else if (this.sirenNode) {
+      const s = this.sirenNode;
+      this.sirenNode = null;
+      s.g.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+      s.o.stop(ctx.currentTime + 0.6);
+      s.lfo.stop(ctx.currentTime + 0.6);
+    }
+  }
+
   horn() {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;

@@ -25,6 +25,7 @@ import { SkyDome } from './Sky.js';
 import { DayNight } from './DayNight.js';
 import { Traffic } from './Traffic.js';
 import { Pedestrians } from './Pedestrians.js';
+import { updateCarLights } from './Cars80.js';
 
 const GROUND_SIZE = 140;
 
@@ -92,7 +93,7 @@ export class Game {
       if (e.repeat || this.menu?.open) return;
       if (e.code === 'KeyR') this.buildDistrict(Math.floor(Math.random() * 1e9));
       else if (e.code === 'KeyM') this.hudMute(this.audio.toggleMute());
-      else if (e.code === 'KeyH') this.audio.horn();
+      else if (e.code === 'KeyH' && this.player.carKind !== 'police') this.audio.horn();
       else if (e.code === 'KeyB') this.weather.cycle();
       else if (e.code === 'KeyN') {
         this.dayNight.toggle();
@@ -153,7 +154,7 @@ export class Game {
     this.crashCooldown = 0;
     this.shake = 0;
     this.tracks = new Tracks(this.scene);
-    this.traffic = new Traffic(this.scene, 10);
+    this.traffic = new Traffic(this.scene, 14);
     this.pedestrians = new Pedestrians(this.scene, 36);
 
     this.snow = new Snow({ count: 6000 });
@@ -246,6 +247,26 @@ export class Game {
   }
 
   // Логика игры, dt — секунды с прошлого кадра
+  // Спецмашины: мигалки, сирена, отвал снегоуборщика, снег из-под отвала NPC
+  updateSpecialCars(dt, isPlow) {
+    updateCarLights(performance.now() / 1000);
+    const pl = this.player;
+    // Сирена: у полицейской игрока по H, у NPC — когда гонятся за лихачом
+    let level = this.player.carKind === 'police' && this.input.isDown('KeyH') ? 0.07 : 0;
+    const cd = this.traffic.chaseDist;
+    if (cd < 30) level = Math.max(level, 0.05 * (1 - cd / 30));
+    this.audio.siren(level > 0, Math.max(level, 0.01));
+    // Отвал игрока: сгребает сугробы перед капотом
+    if (isPlow && Math.hypot(pl.vF, pl.vL) > 0.8 && pl.mesh.position.y <= pl.groundY + 0.05) {
+      const bx = pl.mesh.position.x + Math.cos(pl.heading) * 1.7;
+      const bz = pl.mesh.position.z - Math.sin(pl.heading) * 1.7;
+      const hit = this.drifts.stamp(bx, bz, 1.3, dt * 9);
+      if (hit && Math.random() < Math.min(1, dt * 8)) this.splash.impactPuff(bx, bz, 2.2);
+    }
+    for (const p of this.traffic.puffs) this.splash.impactPuff(p.x, p.z, p.strength);
+    this.traffic.puffs.length = 0;
+  }
+
   update(dt) {
     this.lastPos.copy(this.player.mesh.position);
     const pp = this.player.mesh.position;
@@ -258,8 +279,11 @@ export class Game {
       this.drifts.depthAt(pp.x + pcos * 0.6, pp.z + psin * 0.6),
       this.drifts.depthAt(pp.x - pcos * 0.6, pp.z - psin * 0.6)
     );
-    this.player.update(dt, { paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift });
+    const isPlow = this.player.carKind === 'plow';
+    this.player.update(dt, { paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
+    this.updateSpecialCars(dt, isPlow);
     const moved = Math.hypot(this.player.mesh.position.x - this.lastPos.x, this.player.mesh.position.z - this.lastPos.z);
+    this.traffic.playerSpeed = Math.hypot(this.player.vF, this.player.vL);
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.player);
     this.snowmen.update(dt, this.player, this.district.colliders);

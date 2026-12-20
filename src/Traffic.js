@@ -6,6 +6,7 @@ import { haloMaterial } from './Lights.js';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, BUS_SNOW, CYBER_SNOW } from './CarSnow.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
+import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 
 // Машины-NPC ездят по дорогам района: держатся правой полосы, на перекрёстках
 // случайно едут прямо или поворачивают, притормаживают перед другими машинами.
@@ -33,6 +34,11 @@ const MINI_PALETTES = [
   [0xe56fa0, 0xffffff],
 ];
 
+// Машины из 80-х: такси, полиция, снегоуборщик
+const TAXI_COLORS = [0xf5c518, 0xe8a700];
+const POLICE_COLORS = [[0x15171c, 0xf4f4f2], [0x1f3f8f, 0xf4f4f2], [0xf4f4f2, 0x1a1a1a]];
+const PLOW_COLORS = [0xe8741a, 0xd8c010];
+
 // Бусики VW T1 разных цветов: [низ кузова, верх]
 const BUS_PALETTES = [
   [0x1b8a8a, 0xf8f0df],
@@ -57,7 +63,9 @@ function lanePoint(i, j, d, along) {
 }
 
 // Шаблон NPC-машины: кузов склеен в один меш, колёса — отдельные запечённые меши, чтобы вращаться
-function bakeCarTemplate(model, scale, noseX, snowSpec) {
+function bakeCarTemplate(model, scale, noseX, snowSpec, kind = 'car') {
+  const extras = model.userData.extras || [];
+  extras.forEach((e) => e.parent && e.parent.remove(e));
   const rigs = model.userData.wheelRigs || [];
   rigs.forEach((r) => r.steer.parent && r.steer.parent.remove(r.steer));
   const group = bakeSingleMesh(model, { glossy: true });
@@ -66,7 +74,7 @@ function bakeCarTemplate(model, scale, noseX, snowSpec) {
     r.steer.position.set(0, 0, 0);
     return { pos, front: r.front, radius: r.radius, axis: r.axis, sign: r.sign, frameRot: r.frameRot, mesh: bakeSingleMesh(r.steer) };
   });
-  return { group, wheels, scale, noseX, snowSpec };
+  return { group, wheels, extras, scale, noseX, snowSpec, kind };
 }
 
 export class Traffic {
@@ -83,6 +91,12 @@ export class Traffic {
       bakeCarTemplate(createChristmasVW({ bodyColor: body, upperColor: upper }), 0.55, 1.3, BUS_SNOW));
     this.miniTemplates = MINI_PALETTES.map(([body, roof]) =>
       bakeCarTemplate(createMiniCooper({ bodyColor: body, roofColor: roof }), 0.65, 1.3, MINI_SNOW));
+    this.taxiTemplates = TAXI_COLORS.map((c) => bakeCarTemplate(createTaxi({ bodyColor: c }), 0.5, 1.3, SEDAN_SNOW, 'taxi'));
+    this.policeTemplates = POLICE_COLORS.map(([c, d]) => bakeCarTemplate(createPolice({ bodyColor: c, doorColor: d }), 0.5, 1.3, SEDAN_SNOW, 'police'));
+    this.plowTemplates = PLOW_COLORS.map((c) => bakeCarTemplate(createSnowplow({ bodyColor: c }), 0.5, 1.4, PLOW_SNOW, 'plow'));
+    this.puffs = []; // снег из-под отвала снегоуборщиков {x, z, strength} — забирает Game
+    this.chaseDist = Infinity; // расстояние до ближайшей полицейской в погоне (для сирены)
+    this.playerSpeed = 0;
 
     for (let i = 0; i < count; i++) this.spawn(i);
   }
@@ -103,9 +117,9 @@ export class Traffic {
 
       const mesh = new THREE.Group();
       // Киберпанк-машинки, бусики и Mini Cooper по очереди, раскраска разная
-      const lists = [this.carTemplates, this.busTemplates, this.miniTemplates];
-      const list = lists[index % 3];
-      const tpl = list[Math.floor(index / 3) % list.length];
+      const lists = [this.carTemplates, this.busTemplates, this.miniTemplates, this.taxiTemplates, this.policeTemplates, this.plowTemplates];
+      const list = lists[index % lists.length];
+      const tpl = list[Math.floor(index / lists.length) % list.length];
       const body = tpl.group.clone(true);
       body.scale.setScalar(tpl.scale);
       mesh.add(body);
@@ -113,6 +127,7 @@ export class Traffic {
       const wheelRoot = new THREE.Group();
       wheelRoot.rotation.y = tpl.wheels.length ? tpl.wheels[0].frameRot : 0;
       body.add(wheelRoot);
+      tpl.extras.forEach((e) => body.add(e.clone(true)));
       const wheels = tpl.wheels.map((w) => {
         const steer = new THREE.Group();
         steer.position.copy(w.pos);
@@ -147,6 +162,10 @@ export class Traffic {
         cap,
         snowSpec: tpl.snowSpec,
         wheels,
+        kind: tpl.kind,
+        stopT: 6 + Math.random() * 12,
+        stopping: 0,
+        puffT: 0,
         steerAng: 0,
         prevHeading: Math.atan2(-d[1], d[0]),
       };
@@ -176,6 +195,7 @@ export class Traffic {
 
   update(dt, playerPos) {
     this.time += dt;
+    this.chaseDist = Infinity;
     for (const car of this.cars) this.step(car, dt, playerPos);
     this.collideCars();
   }
@@ -242,6 +262,29 @@ export class Traffic {
     const fx = Math.cos(car.heading);
     const fz = -Math.sin(car.heading);
     let target = car.cruise * (wp.turn ? 0.6 : 1);
+    // Характер машины: такси ловит пассажиров, полиция гонится за лихачом, снегоуборщик ползёт и швыряет снег
+    if (car.kind === 'taxi') {
+      car.stopT -= dt;
+      if (car.stopT < 0 && car.stopping <= 0) car.stopping = 3 + Math.random() * 2;
+      if (car.stopping > 0) {
+        car.stopping -= dt;
+        target = 0;
+        if (car.stopping <= 0) car.stopT = 10 + Math.random() * 14;
+      } else target *= 1.25;
+    } else if (car.kind === 'police') {
+      const d = Math.hypot(playerPos.x - m.position.x, playerPos.z - m.position.z);
+      if (this.playerSpeed > 10 && d < 26) {
+        target *= 1.6;
+        this.chaseDist = Math.min(this.chaseDist, d);
+      }
+    } else if (car.kind === 'plow') {
+      target = Math.min(target, 2.2);
+      car.puffT -= dt;
+      if (car.speed > 0.8 && car.puffT <= 0) {
+        car.puffT = 0.45;
+        this.puffs.push({ x: m.position.x + fx * 1.5, z: m.position.z + fz * 1.5, strength: 2 });
+      }
+    }
     if (this.time > car.ignoreUntil && this.blocked(car, fx, fz, playerPos)) target = 0;
 
     car.speed += (target - car.speed) * Math.min(1, dt * 4);

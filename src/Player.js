@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, setRoofSnow, BUS_SNOW } from './CarSnow.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
+import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 
 // Машины, на которых можно ехать: нос вдоль +X, scale подобран так, чтобы колёса совпадали с эффектами
 export const PLAYER_CARS = {
   bus: { name: 'Рождественский бусик', create: () => createChristmasVW(), scale: 0.55, snow: BUS_SNOW },
   mini: { name: 'Mini Cooper', create: () => createMiniCooper(), scale: 0.65, snow: MINI_SNOW },
+  taxi: { name: 'Такси 80-х', create: () => createTaxi(), scale: 0.5, snow: SEDAN_SNOW },
+  police: { name: 'Полиция 80-х (H — сирена)', create: () => createPolice(), scale: 0.5, snow: SEDAN_SNOW },
+  plow: { name: 'Снегоуборщик (чистит снег)', create: () => createSnowplow(), scale: 0.5, snow: PLOW_SNOW },
 };
 
 export class Player {

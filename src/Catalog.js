@@ -4,6 +4,7 @@ import { createChristmasVW } from './Bus.js';
 import { createCyberpunkCar } from './Car.js';
 import { createPedestrian } from './Pedestrians.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
+import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 import { createFachwerkHouse, mergeSettings } from './Fachwerk.js';
 import { createStreetLamp } from './Lamp.js';
 import { CITY_STYLES, SHOPS } from './City.js';
@@ -137,6 +138,56 @@ export const ENTRIES = [
       });
       addRoofSnow(mini, MINI_SNOW, v.snow);
       return finish(mini, v);
+    },
+  },
+  {
+    cat: 'transport',
+    name: 'Такси 80-х',
+    desc: 'Жёлтый американский седан 80-х с шашечками и фонарём на крыше. Машина игрока (выбор в меню); NPC-такси ездят быстрее остальных и периодически останавливаются за пассажирами.',
+    params: [
+      color('body', 'Цвет кузова', '#f5c518'),
+      check('hasSnow', 'Снег на бампере', true),
+      range('snow', 'Снег на крыше', 0, 1, 0.05, 0.5),
+      scaleParam(),
+    ],
+    create: (v) => {
+      const car = createTaxi({ bodyColor: hex(v.body), hasSnow: v.hasSnow });
+      addRoofSnow(car, SEDAN_SNOW, v.snow);
+      return finish(car, v);
+    },
+  },
+  {
+    cat: 'transport',
+    name: 'Полицейская 80-х',
+    desc: 'Чёрно-белый седан с красно-синей мигалкой. За рулём игрока включается сиреной на H; NPC-полиция бросается в погоню, если вы носитесь слишком быстро.',
+    params: [
+      color('body', 'Цвет кузова', '#15171c'),
+      color('door', 'Цвет дверей', '#f4f4f2'),
+      check('hasSnow', 'Снег на бампере', true),
+      range('snow', 'Снег на крыше', 0, 1, 0.05, 0.5),
+      scaleParam(),
+    ],
+    create: (v) => {
+      const car = createPolice({ bodyColor: hex(v.body), doorColor: hex(v.door), hasSnow: v.hasSnow });
+      addRoofSnow(car, SEDAN_SNOW, v.snow);
+      return finish(car, v);
+    },
+  },
+  {
+    cat: 'transport',
+    name: 'Снегоуборщик',
+    desc: 'Оранжевый пикап с косым отвалом и янтарным маяком. Сугробы почти не тормозят его, а отвал сгребает снег с тротуаров. NPC-снегоуборщики ползут по улицам и швыряют снег из-под ножа.',
+    params: [
+      color('body', 'Цвет кабины', '#e8741a'),
+      color('blade', 'Цвет отвала', '#f2c200'),
+      check('hasSnow', 'Снег на крыше кабины', true),
+      range('snow', 'Снег на крыше', 0, 1, 0.05, 0.4),
+      scaleParam(),
+    ],
+    create: (v) => {
+      const car = createSnowplow({ bodyColor: hex(v.body), bladeColor: hex(v.blade), hasSnow: v.hasSnow });
+      addRoofSnow(car, PLOW_SNOW, v.snow);
+      return finish(car, v);
     },
   },
   {
