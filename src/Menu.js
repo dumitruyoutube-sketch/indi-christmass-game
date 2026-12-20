@@ -1,5 +1,6 @@
 import { CATEGORIES, ENTRIES, CatalogView } from './Catalog.js';
 import { PRESETS } from './Weather.js';
+import { PLAYER_CARS } from './Player.js';
 
 // Меню по Esc: пауза, каталог объектов, быстрые настройки.
 // Пока меню открыто, игра стоит; в каталоге модели рисуются тем же renderer'ом в область просмотра.
@@ -95,6 +96,7 @@ export class Menu {
           <label><span>Снегопад</span><input type="range" id="w-snow" min="0" max="1" step="0.01"></label>
           <label><span>Ветер</span><input type="range" id="w-wind" min="0" max="1" step="0.01"></label>
         </div>
+        <button data-act="car">Машина: —</button>
         <button data-act="sound">Звук: вкл (M)</button>
         <button data-act="daynight">Ночь / день (N)</button>
         <div class="help">W/S — газ и тормоз · A/D — руль · Shift — ручник · Пробел — прыжок<br>Мышь (зажать) — вращать камеру, колесо — дистанция · H — гудок</div>
@@ -143,7 +145,12 @@ export class Menu {
       else if (act === 'catalog') this.openCatalog();
       else if (act === 'back') this.showMain();
       else if (act === 'newdistrict') { this.game.buildDistrict(Math.floor(Math.random() * 1e9)); this.close(); }
-      else if (act === 'sound') { this.game.hudMute(this.game.audio.toggleMute()); this.refresh(); }
+      else if (act === 'car') {
+        const keys = Object.keys(PLAYER_CARS);
+        const p = this.game.player;
+        p.setCar(keys[(keys.indexOf(p.carKind) + 1) % keys.length]);
+        this.refresh();
+      } else if (act === 'sound') { this.game.hudMute(this.game.audio.toggleMute()); this.refresh(); }
       else if (act === 'daynight') { this.game.dayNight.toggle(); this.game.hudMute(this.game.audio.muted); }
       else if (act === 'night') this.toggleNight();
       else if (act === 'reset') { delete this.values[this.current]; this.select(this.current, true); }
@@ -188,8 +195,15 @@ export class Menu {
     this.root.querySelectorAll('[data-weather]').forEach((b) => b.classList.toggle('on', Number(b.dataset.weather) === w.preset));
   }
 
+  // Панель заданий прячем, пока открыто меню
+  setHud(on) {
+    const el = document.getElementById('mis');
+    if (el) el.style.display = on ? '' : 'none';
+  }
+
   refresh() {
     this.syncWeather();
+    this.root.querySelector('[data-act="car"]').textContent = `Машина: ${PLAYER_CARS[this.game.player.carKind].name}`;
     this.soundBtn.textContent = `Звук: ${this.game.audio.muted ? 'выкл' : 'вкл'} (M)`;
   }
 
@@ -201,12 +215,14 @@ export class Menu {
     this.refresh();
     this.showMain();
     this.root.classList.add('open');
+    this.setHud(false);
   }
 
   close() {
     if (this.view === 'catalog') this.leaveCatalog();
     this.open = false;
     this.root.classList.remove('open', 'catalog-open');
+    this.setHud(true);
     this.game.input.keys.clear();
   }
 

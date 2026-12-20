@@ -12,8 +12,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const BULB_COLORS = [0xff4d4d, 0xffcf40, 0x4dff88, 0x4dc3ff, 0xe066ff];
 
 // Фары и стопы: днём тусклые, ночью светятся (как окна и фонари)
-const headlightMaterial = patchDayNight(new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
-const taillightMaterial = patchDayNight(new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+export const headlightMaterial = patchDayNight(new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
+export const taillightMaterial = patchDayNight(new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
 
 function createMaterials(opts) {
   return {
@@ -37,7 +37,7 @@ function createMaterials(opts) {
 }
 
 // Гирлянда: провод — меши (склеиваются с кузовом), лампочки — в общий список для мигающего материала
-function createGarlandLine(points, sag, bulbsPerSeg, mats, bulbs) {
+export function createGarlandLine(points, sag, bulbsPerSeg, mats, bulbs) {
   const group = new THREE.Group();
   for (let s = 0; s < points.length - 1; s++) {
     const sub = [];
@@ -74,7 +74,7 @@ function createWheel(mats) {
   return wheel;
 }
 
-function createMiniPineTree(mats, hasSnow) {
+export function createMiniPineTree(mats, hasSnow) {
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 6), mats.wood);
   trunk.position.y = 0.15;
@@ -96,7 +96,7 @@ function createMiniPineTree(mats, hasSnow) {
   return tree;
 }
 
-function createGiftBox(w, h, d, boxMat, ribbonMat) {
+export function createGiftBox(w, h, d, boxMat, ribbonMat) {
   const gift = new THREE.Group();
   gift.add(
     new THREE.Mesh(new THREE.BoxGeometry(w, h, d), boxMat),
@@ -131,7 +131,7 @@ function createNoseWreath(mats) {
 }
 
 // Все лампочки гирлянд — одним мешем с мигающим материалом из Lights.js
-function buildBulbMesh(bulbs) {
+export function buildBulbMesh(bulbs) {
   if (!bulbs.length) return null;
   const geos = bulbs.map(({ pos, color, phase }) => {
     const g = new THREE.OctahedronGeometry(0.038, 0);

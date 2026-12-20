@@ -5,6 +5,7 @@ import { GRID, PITCH, isPaved } from './District.js';
 import { haloMaterial } from './Lights.js';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, BUS_SNOW, CYBER_SNOW } from './CarSnow.js';
+import { createMiniCooper, MINI_SNOW } from './Mini.js';
 
 // Машины-NPC ездят по дорогам района: держатся правой полосы, на перекрёстках
 // случайно едут прямо или поворачивают, притормаживают перед другими машинами.
@@ -20,6 +21,16 @@ const PALETTES = [
   [0x10302a, 0x39ff88, 0xff5522],
   [0x2a2a2a, 0xffa200, 0x00c8ff],
   [0x20253f, 0x7a5cff, 0xff3b6b],
+];
+
+// Mini Cooper разных раскрасок: [кузов, крыша]
+const MINI_PALETTES = [
+  [0xd62828, 0xf8f9fa],
+  [0x1971c2, 0xf8f9fa],
+  [0x2b8a3e, 0xf4eee0],
+  [0xfcc419, 0x222222],
+  [0x151515, 0xd62828],
+  [0xe56fa0, 0xffffff],
 ];
 
 // Бусики VW T1 разных цветов: [низ кузова, верх]
@@ -66,6 +77,13 @@ export class Traffic {
       snowSpec: BUS_SNOW,
     }));
 
+    this.miniTemplates = MINI_PALETTES.map(([body, roof]) => ({
+      group: bakeSingleMesh(createMiniCooper({ bodyColor: body, roofColor: roof })),
+      scale: 0.65,
+      noseX: 1.3,
+      snowSpec: MINI_SNOW,
+    }));
+
     for (let i = 0; i < count; i++) this.spawn(i);
   }
 
@@ -84,10 +102,10 @@ export class Traffic {
       if (crowded || Math.hypot(start.x, start.z) < 8) continue;
 
       const mesh = new THREE.Group();
-      // Каждая вторая машина — бусик (с разным цветом), остальные — киберпанк-машинки
-      const isBus = index % 2 === 1;
-      const list = isBus ? this.busTemplates : this.carTemplates;
-      const tpl = list[Math.floor(index / 2) % list.length];
+      // Киберпанк-машинки, бусики и Mini Cooper по очереди, раскраска разная
+      const lists = [this.carTemplates, this.busTemplates, this.miniTemplates];
+      const list = lists[index % 3];
+      const tpl = list[Math.floor(index / 3) % list.length];
       const body = tpl.group.clone(true);
       body.scale.setScalar(tpl.scale);
       mesh.add(body);

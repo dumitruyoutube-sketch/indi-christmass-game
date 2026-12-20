@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, setRoofSnow, BUS_SNOW } from './CarSnow.js';
+import { createMiniCooper, MINI_SNOW } from './Mini.js';
+
+// Машины, на которых можно ехать: нос вдоль +X, scale подобран так, чтобы колёса совпадали с эффектами
+export const PLAYER_CARS = {
+  bus: { name: 'Рождественский бусик', create: () => createChristmasVW(), scale: 0.55, snow: BUS_SNOW },
+  mini: { name: 'Mini Cooper', create: () => createMiniCooper(), scale: 0.65, snow: MINI_SNOW },
+};
 
 export class Player {
   constructor(input, groundSize) {
@@ -31,14 +38,32 @@ export class Player {
     this.limit = groundSize / 2 - 1.2; // граница с учётом половины длины машины
     this.groundY = 0; // машина стоит колёсами на земле (origin модели у земли)
 
-    // Рождественский бусик VW T1: нос вдоль +X, масштаб 0.55 (в оригинале ~4.1 в длину)
-    this.mesh = createChristmasVW();
-    this.mesh.scale.setScalar(0.55);
-    this.mesh.traverse((o) => {
+    // Контейнер машины: свет DayNight и снег крепятся к нему, модель внутри меняется (setCar)
+    this.mesh = new THREE.Group();
+    this.mesh.position.y = this.groundY;
+    let saved = 'bus';
+    try { saved = localStorage.getItem('playerCar') || 'bus'; } catch (e) { /* нет хранилища */ }
+    this.setCar(PLAYER_CARS[saved] ? saved : 'bus');
+  }
+
+  // Смена модели машины игрока на ходу
+  setCar(kind) {
+    const def = PLAYER_CARS[kind];
+    if (this.model) {
+      this.mesh.remove(this.model);
+      this.model.traverse((o) => o.geometry && o.geometry.dispose());
+    }
+    if (this.snowCap) this.mesh.remove(this.snowCap);
+    this.model = def.create();
+    this.model.traverse((o) => {
       if (o.isMesh) o.castShadow = true;
     });
-    this.mesh.position.y = this.groundY;
-    this.snowCap = addRoofSnow(this.mesh, BUS_SNOW, this.snow);
+    this.mesh.add(this.model);
+    this.mesh.scale.setScalar(def.scale);
+    this.snowSpec = def.snow;
+    this.snowCap = addRoofSnow(this.mesh, def.snow, this.snow);
+    this.carKind = kind;
+    try { localStorage.setItem('playerCar', kind); } catch (e) { /* нет хранилища */ }
   }
 
   reset() {
@@ -52,7 +77,7 @@ export class Player {
     this.velocityY = 0;
     this.knock.set(0, 0);
     this.snow = 0.8;
-    setRoofSnow(this.snowCap, BUS_SNOW, this.snow);
+    setRoofSnow(this.snowCap, this.snowSpec, this.snow);
   }
 
   // Доля от максимальной скорости (для звука мотора)

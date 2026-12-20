@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toon } from './Toon.js';
 import { createChristmasVW } from './Bus.js';
 import { createCyberpunkCar } from './Car.js';
+import { createMiniCooper, MINI_SNOW } from './Mini.js';
 import { createFachwerkHouse } from './Fachwerk.js';
 import { createStreetLamp } from './Lamp.js';
 import { CITY_STYLES, SHOPS } from './City.js';
@@ -111,6 +112,29 @@ export const ENTRIES = [
       });
       addRoofSnow(bus, BUS_SNOW, v.snow);
       return finish(bus, v);
+    },
+  },
+  {
+    cat: 'transport',
+    name: 'Mini Cooper',
+    desc: 'Компактный рождественский Mini: белая крыша и полосы на капоте, хромированные бампер и решётка, круглые фары, багажник с ёлкой и подарками, гирлянда. Машина игрока (выбор в меню) и часть NPC-трафика.',
+    params: [
+      color('body', 'Цвет кузова', '#d62828'),
+      color('roof', 'Цвет крыши', '#f8f9fa'),
+      check('stripes', 'Полосы на капоте', true),
+      check('cargo', 'Ёлка и подарки на крыше', true),
+      check('garlands', 'Гирлянда', true),
+      check('hasSnow', 'Снег на ёлке и бампере', true),
+      range('snow', 'Снег на крыше', 0, 1, 0.05, 0.6),
+      scaleParam(),
+    ],
+    create: (v) => {
+      const mini = createMiniCooper({
+        bodyColor: hex(v.body), roofColor: hex(v.roof), hasStripes: v.stripes,
+        roofCargo: v.cargo, garlands: v.garlands, hasSnow: v.hasSnow,
+      });
+      addRoofSnow(mini, MINI_SNOW, v.snow);
+      return finish(mini, v);
     },
   },
   {

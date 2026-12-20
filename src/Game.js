@@ -355,7 +355,7 @@ export class Game {
     const ps = Math.hypot(pl.vF, pl.vL);
     const snowRate = 0.15 + 2.4 * this.weather.snowLevel;
     pl.snow = stepSnow(pl.snow, dt, ps, snowRate);
-    setRoofSnow(pl.snowCap, BUS_SNOW, pl.snow);
+    setRoofSnow(pl.snowCap, pl.snowSpec, pl.snow);
     blow(pl.mesh, ps, pl.heading, pl.snow, 1.25);
     // NPC: тот же расчёт, только рядом с игроком тратим частицы
     for (const car of this.traffic.cars) {
