@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+import { createWheelRig } from './Wheels.js';
+
 export function createCyberpunkCar({
   bodyColor = 0x1a1a2e,
   neonColor = 0x00f3ff,
@@ -111,14 +113,18 @@ export function createCyberpunkCar({
     [-1.35, 0.42, -0.95]  // Заднее левое
   ];
 
+  const rigs = [];
   wheelPositions.forEach(([x, y, z]) => {
     const wheelGroup = new THREE.Group();
     const tire = new THREE.Mesh(wheelGeo, darkMetalMat);
     const rim = new THREE.Mesh(rimGeo, neonBlueMat);
     wheelGroup.add(tire, rim);
-    wheelGroup.position.set(x, y, z);
-    car.add(wheelGroup);
+    const rig = createWheelRig(wheelGroup, 0.42, x > 0, 'z');
+    rig.steer.position.set(x, y, z);
+    car.add(rig.steer);
+    rigs.push(rig);
   });
+  car.userData.wheelRigs = rigs;
 
   return car;
 }

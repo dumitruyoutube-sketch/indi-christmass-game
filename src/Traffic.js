@@ -56,6 +56,19 @@ function lanePoint(i, j, d, along) {
   };
 }
 
+// Шаблон NPC-машины: кузов склеен в один меш, колёса — отдельные запечённые меши, чтобы вращаться
+function bakeCarTemplate(model, scale, noseX, snowSpec) {
+  const rigs = model.userData.wheelRigs || [];
+  rigs.forEach((r) => r.steer.parent && r.steer.parent.remove(r.steer));
+  const group = bakeSingleMesh(model, { glossy: true });
+  const wheels = rigs.map((r) => {
+    const pos = r.steer.position.clone();
+    r.steer.position.set(0, 0, 0);
+    return { pos, front: r.front, radius: r.radius, axis: r.axis, sign: r.sign, frameRot: r.frameRot, mesh: bakeSingleMesh(r.steer) };
+  });
+  return { group, wheels, scale, noseX, snowSpec };
+}
+
 export class Traffic {
   constructor(scene, count = 10) {
     this.scene = scene;
@@ -64,25 +77,12 @@ export class Traffic {
     // Шаблон машины на каждую раскраску: геометрия склеена по материалам (5 мешей вместо ~25)
     // Шаблоны: бусики и киберпанк-машинки. Клонируются, геометрия общая.
     this.cars = [];
-    this.carTemplates = PALETTES.map(([body, neon, accent]) => ({
-      group: bakeSingleMesh(createCyberpunkCar({ bodyColor: body, neonColor: neon, accentColor: accent }), { glossy: true }),
-      scale: 0.5,
-      noseX: 1.3,
-      snowSpec: CYBER_SNOW,
-    }));
-    this.busTemplates = BUS_PALETTES.map(([body, upper]) => ({
-      group: bakeSingleMesh(createChristmasVW({ bodyColor: body, upperColor: upper }), { glossy: true }),
-      scale: 0.55,
-      noseX: 1.3,
-      snowSpec: BUS_SNOW,
-    }));
-
-    this.miniTemplates = MINI_PALETTES.map(([body, roof]) => ({
-      group: bakeSingleMesh(createMiniCooper({ bodyColor: body, roofColor: roof }), { glossy: true }),
-      scale: 0.65,
-      noseX: 1.3,
-      snowSpec: MINI_SNOW,
-    }));
+    this.carTemplates = PALETTES.map(([body, neon, accent]) =>
+      bakeCarTemplate(createCyberpunkCar({ bodyColor: body, neonColor: neon, accentColor: accent }), 0.5, 1.3, CYBER_SNOW));
+    this.busTemplates = BUS_PALETTES.map(([body, upper]) =>
+      bakeCarTemplate(createChristmasVW({ bodyColor: body, upperColor: upper }), 0.55, 1.3, BUS_SNOW));
+    this.miniTemplates = MINI_PALETTES.map(([body, roof]) =>
+      bakeCarTemplate(createMiniCooper({ bodyColor: body, roofColor: roof }), 0.65, 1.3, MINI_SNOW));
 
     for (let i = 0; i < count; i++) this.spawn(i);
   }
@@ -109,6 +109,19 @@ export class Traffic {
       const body = tpl.group.clone(true);
       body.scale.setScalar(tpl.scale);
       mesh.add(body);
+      // Колёса: узлы руля и вращения, как у машины игрока
+      const wheelRoot = new THREE.Group();
+      wheelRoot.rotation.y = tpl.wheels.length ? tpl.wheels[0].frameRot : 0;
+      body.add(wheelRoot);
+      const wheels = tpl.wheels.map((w) => {
+        const steer = new THREE.Group();
+        steer.position.copy(w.pos);
+        const roll = new THREE.Group();
+        roll.add(w.mesh.clone(true));
+        steer.add(roll);
+        wheelRoot.add(steer);
+        return { steer, roll, front: w.front, axis: w.axis, sign: w.sign, k: 1 / (w.radius * tpl.scale) };
+      });
       const snow = 0.2 + Math.random() * 0.8;
       const cap = addRoofSnow(body, tpl.snowSpec, snow);
       // Светящиеся «фары» — ореолы спереди (видны ночью)
@@ -133,6 +146,9 @@ export class Traffic {
         snow,
         cap,
         snowSpec: tpl.snowSpec,
+        wheels,
+        steerAng: 0,
+        prevHeading: Math.atan2(-d[1], d[0]),
       };
       mesh.rotation.y = car.heading;
       this.ensureRoute(car);
@@ -247,6 +263,18 @@ export class Traffic {
     m.position.x = nx;
     m.position.z = nz;
     m.rotation.y = car.heading;
+
+    // Колёса: передние поворачиваются по скорости разворота корпуса, все катятся
+    if (dt > 0) {
+      const dh = Math.atan2(Math.sin(car.heading - car.prevHeading), Math.cos(car.heading - car.prevHeading));
+      car.prevHeading = car.heading;
+      const want = THREE.MathUtils.clamp(Math.atan((1.6 * (dh / dt)) / Math.max(car.speed, 0.8)), -0.5, 0.5);
+      car.steerAng += (want - car.steerAng) * Math.min(1, dt * 8);
+      for (const w of car.wheels) {
+        if (w.front) w.steer.rotation.y = car.steerAng;
+        w.roll.rotation[w.axis] += w.sign * car.speed * dt * w.k;
+      }
+    }
   }
 
   // Есть ли препятствие (другая машина или игрок) в узкой зоне впереди

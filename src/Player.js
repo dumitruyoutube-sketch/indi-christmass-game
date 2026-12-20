@@ -88,7 +88,7 @@ export class Player {
     const s = this.mesh.scale.x;
     for (const r of rigs) {
       if (r.front) r.steer.rotation.y = angle;
-      r.roll.rotation.x += (this.vF * dt) / (r.radius * s);
+      r.roll.rotation[r.axis] += (r.sign * this.vF * dt) / (r.radius * s);
     }
   }
 
