@@ -10,6 +10,7 @@ export class Snow {
     this.intensity = 0.3; // 0..1 — сколько хлопьев показываем
     this.wind = { x: 0, z: 0 };
     this.active = count;
+    this.density = 1; // доля частиц по настройкам графики
 
     this.positions = new Float32Array(count * 3);
     this.speeds = new Float32Array(count);
@@ -43,10 +44,16 @@ export class Snow {
     this.intensity = intensity;
     this.wind.x = windX;
     this.wind.z = windZ;
-    this.active = intensity <= 0 ? 0 : Math.floor(this.count * (0.05 + 0.95 * intensity));
+    this.active = intensity <= 0 ? 0 : Math.floor(this.count * this.density * (0.05 + 0.95 * intensity));
     this.points.geometry.setDrawRange(0, this.active);
     this.points.material.size = 0.2 + 0.12 * intensity;
     this.points.visible = this.active > 0;
+  }
+
+  // Настройки графики: максимум частиц относительно count (0..1)
+  setDensity(d) {
+    this.density = d;
+    this.setWeather(this.intensity, this.wind.x, this.wind.z);
   }
 
   static flakeTexture() {

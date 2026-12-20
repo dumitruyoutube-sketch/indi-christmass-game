@@ -140,8 +140,11 @@ export class Traffic {
       const snow = 0.2 + Math.random() * 0.8;
       const cap = addRoofSnow(body, tpl.snowSpec, snow);
       // Светящиеся «фары» — ореолы спереди (видны ночью)
+      const halos = [];
       for (const z of [-0.5, 0.5]) {
         const halo = new THREE.Sprite(haloMaterial);
+        halos.push(halo);
+        halo.visible = this.halosOn !== false;
         halo.scale.setScalar(1.3);
         halo.position.set(tpl.noseX, 0.35, z);
         mesh.add(halo);
@@ -162,6 +165,7 @@ export class Traffic {
         cap,
         snowSpec: tpl.snowSpec,
         wheels,
+        halos,
         kind: tpl.kind,
         stopT: 6 + Math.random() * 12,
         stopping: 0,
@@ -191,6 +195,13 @@ export class Traffic {
       car.node = n2;
       car.dir = d2;
     }
+  }
+
+  // Ореолы фар видны только ночью — днём не отправляем спрайты на отрисовку
+  setHalos(on) {
+    if (this.halosOn === on) return;
+    this.halosOn = on;
+    for (const c of this.cars) c.halos.forEach((h) => (h.visible = on));
   }
 
   update(dt, playerPos) {

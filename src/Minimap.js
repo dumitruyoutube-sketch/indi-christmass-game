@@ -6,6 +6,8 @@ import { GRID, PITCH, BLOCK } from './District.js';
 const SIZE = 176; // CSS-пиксели
 const VIEW = 38; // радиус обзора, м
 const ROAD_EXTENT = 54;
+const STATIC_HALF = 60; // половина стороны статического слоя, м
+const STATIC_PX = 4; // пикселей на метр
 
 const CSS = `
 #minimap { position: fixed; top: 12px; right: 12px; z-index: 20; width: ${SIZE}px; height: ${SIZE}px; pointer-events: none; border-radius: 50%;
@@ -21,6 +23,8 @@ export class Minimap {
   constructor(game) {
     this.game = game;
     this.rotate = true;
+    this.enabled = true;
+    this.shown = true;
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -39,27 +43,18 @@ export class Minimap {
     });
   }
 
-  // Рисует кадр; world->canvas: масштаб s px/м, центр на игроке
-  update(dt) {
-    this.t += dt;
-    const g = this.game;
-    const pl = g.player;
-    const ctx = this.ctx;
-    const S = SIZE * this.dpr;
-    const s = S / 2 / VIEW;
-    const px = pl.mesh.position.x;
-    const pz = pl.mesh.position.z;
-    const rot = this.rotate ? pl.heading - Math.PI / 2 : 0;
-
+  // Рисует неподвижную часть карты один раз на район (мировые координаты → пиксели STATIC_PX на метр)
+  buildStatic(g) {
+    this.staticFor = g.district;
+    if (!this.staticCanvas) {
+      this.staticCanvas = document.createElement('canvas');
+      this.staticCanvas.width = this.staticCanvas.height = STATIC_HALF * 2 * STATIC_PX;
+    }
+    const ctx = this.staticCanvas.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1b2433';
-    ctx.fillRect(0, 0, S, S);
-    ctx.save();
-    ctx.translate(S / 2, S / 2);
-    ctx.rotate(rot);
-    ctx.scale(s, s);
-    ctx.translate(-px, -pz);
-
+    ctx.clearRect(0, 0, this.staticCanvas.width, this.staticCanvas.height);
+    ctx.scale(STATIC_PX, STATIC_PX);
+    ctx.translate(STATIC_HALF, STATIC_HALF);
     // Дороги (тёмные), кварталы (снежные), разметка осевых
     const E = ROAD_EXTENT;
     ctx.fillStyle = '#3b4252';
@@ -88,6 +83,36 @@ export class Minimap {
     }
     ctx.setLineDash([]);
 
+  }
+
+  // Рисует кадр; world->canvas: масштаб s px/м, центр на игроке
+  update(dt) {
+    this.t += dt;
+    if (!this.enabled || !this.shown) return;
+    this.frame = (this.frame || 0) + 1;
+    if (this.frame & 1) return; // 30 кадров/с достаточно для карты
+    const g = this.game;
+    const pl = g.player;
+    const ctx = this.ctx;
+    const S = SIZE * this.dpr;
+    const s = S / 2 / VIEW;
+    const px = pl.mesh.position.x;
+    const pz = pl.mesh.position.z;
+    const rot = this.rotate ? pl.heading - Math.PI / 2 : 0;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#1b2433';
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(rot);
+    ctx.scale(s, s);
+    ctx.translate(-px, -pz);
+
+    // Статический слой (дороги, кварталы, здания) нарисован заранее и только вставляется
+    if (this.staticFor !== g.district) this.buildStatic(g);
+    ctx.drawImage(this.staticCanvas, -STATIC_HALF, -STATIC_HALF, STATIC_HALF * 2, STATIC_HALF * 2);
+
     const dot = (x, z, r, color) => {
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -95,7 +120,7 @@ export class Minimap {
       ctx.fill();
     };
     // Пешеходы
-    for (const p of g.pedestrians.people) dot(p.x, p.z, 0.55, 'rgba(255,255,255,0.75)');
+    for (let i = 0; i < g.pedestrians.active; i++) dot(g.pedestrians.people[i].x, g.pedestrians.people[i].z, 0.55, 'rgba(255,255,255,0.75)');
     // NPC-машины: полиция мигает, такси жёлтые, снегоуборщики оранжевые
     const flash = Math.floor(this.t * 6) % 2 === 0;
     for (const c of g.traffic.cars) {
@@ -165,7 +190,14 @@ export class Minimap {
     ctx.fillText('N', S / 2 + nv[0] * R, S / 2 + nv[1] * R);
   }
 
+  // Меню прячет карту (setVisible), настройки графики включают/выключают совсем (setEnabled)
   setVisible(v) {
-    this.el.style.display = v ? '' : 'none';
+    this.shown = v;
+    this.el.style.display = v && this.enabled ? '' : 'none';
+  }
+
+  setEnabled(v) {
+    this.enabled = v;
+    this.el.style.display = v && this.shown ? '' : 'none';
   }
 }

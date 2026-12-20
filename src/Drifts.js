@@ -211,6 +211,10 @@ export class Drifts {
       c.mesh.scale.y = Math.max(0.001, e);
     }
     this.refill(dt);
+    // Нормали пересчитываем не чаще ~20 раз в секунду: при езде по сугробам они меняются каждый кадр
+    this.normalTimer = (this.normalTimer || 0) + dt;
+    if (this.normalTimer < 0.05) return;
+    this.normalTimer = 0;
     for (const c of this.chunks) {
       if (!c.dirty) continue;
       c.dirty = false;

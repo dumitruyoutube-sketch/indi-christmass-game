@@ -99,6 +99,7 @@ export class Pedestrians {
       this.group.add(mesh);
       return mesh;
     });
+    this.active = count; // сколько людей участвует (настройки графики)
     this.puffs = []; // снег из-под лопаты {x, z, strength} — забирает Game
     this.drifts = null; // Game подставляет сугробы текущего района
     for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2));
@@ -184,6 +185,12 @@ export class Pedestrians {
     return traffic.cars.some((c) => near(c.mesh.position.x, c.mesh.position.z) && c.speed > 0.5);
   }
 
+  // Число активных людей: остальные не обновляются и не рисуются
+  setActive(n) {
+    this.active = Math.max(2, Math.min(this.people.length, n));
+    for (const m of this.meshes) m.count = this.active;
+  }
+
   // Стоящие машины — круглые препятствия; едущие не учитываем (их сбивает ударом)
   obstacles(player, traffic) {
     const out = [];
@@ -207,7 +214,8 @@ export class Pedestrians {
     const fz = -Math.sin(player.heading);
     const speed = Math.hypot(player.vF, player.vL);
 
-    this.people.forEach((p, idx) => {
+    for (let idx = 0; idx < this.active; idx++) {
+      const p = this.people[idx];
       p.cool -= dt;
       if (p.state === 'down') {
         p.down += dt;
@@ -301,7 +309,7 @@ export class Pedestrians {
         }
       }
       this.write(p, idx);
-    });
+    }
     for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
   }
 

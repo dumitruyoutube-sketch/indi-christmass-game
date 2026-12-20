@@ -1,6 +1,7 @@
 import { CATEGORIES, ENTRIES, CatalogView } from './Catalog.js';
 import { PRESETS } from './Weather.js';
 import { PLAYER_CARS } from './Player.js';
+import { createGraphicsPanel } from './Graphics.js';
 
 // Меню по Esc: пауза, каталог объектов, быстрые настройки.
 // Пока меню открыто, игра стоит; в каталоге модели рисуются тем же renderer'ом в область просмотра.
@@ -10,6 +11,18 @@ const CSS = `
 #menu * { box-sizing: border-box; }
 #menu .scrim { position: absolute; inset: 0; background: rgba(8,12,24,0.72); backdrop-filter: blur(3px); }
 #menu.catalog-open .scrim { background: transparent; backdrop-filter: none; }
+#menu .gfx { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; overflow-y: auto; }
+#menu.gfx-open .gfx { display: flex; }
+#menu.gfx-open .main { display: none; }
+#menu .gfx button { width: min(320px, 90vw); font-size: 14px; }
+#menu .gfx .wrow button { width: auto; font-size: 13px; padding: 7px 4px; }
+#menu .gfx .wrow { grid-template-columns: repeat(4, 1fr); }
+#menu .gfx .weather button.on { background: rgba(255,214,120,0.22); border-color: rgba(255,214,120,0.7); }
+#menu .gfx label span { width: 140px; }
+#menu .gfx label b { width: 48px; text-align: right; font-weight: 600; color: #ffe6a3; }
+#menu .gfx select { background: #1c2740; color: #e8eefc; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 3px 6px; }
+#menu .gfx input[type=checkbox] { accent-color: #ffcf6e; width: 18px; height: 18px; }
+#menu .gfx .note { font-size: 11.5px; color: #93a2c4; margin-top: 4px; }
 #menu .main { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; }
 #menu h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: 1px; color: #ffe6a3; text-shadow: 0 2px 10px rgba(0,0,0,0.5); }
 #menu button { font: inherit; color: inherit; cursor: pointer; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); border-radius: 10px; padding: 10px 16px; transition: background .15s, border-color .15s; }
@@ -96,6 +109,7 @@ export class Menu {
           <label><span>Снегопад</span><input type="range" id="w-snow" min="0" max="1" step="0.01"></label>
           <label><span>Ветер</span><input type="range" id="w-wind" min="0" max="1" step="0.01"></label>
         </div>
+        <button data-act="graphics">Настройки графики</button>
         <button data-act="car">Машина: —</button>
         <button data-act="sound">Звук: вкл (M)</button>
         <button data-act="daynight">Ночь / день (N)</button>
@@ -121,6 +135,8 @@ export class Menu {
       </div>`;
     document.body.appendChild(root);
     this.root = root;
+    this.gfxPanel = createGraphicsPanel(game, () => this.showMain());
+    root.appendChild(this.gfxPanel);
     this.viewEl = root.querySelector('.view');
     this.nameEl = root.querySelector('.info h4');
     this.descEl = root.querySelector('.info p');
@@ -144,6 +160,7 @@ export class Menu {
       if (act === 'resume') this.close();
       else if (act === 'catalog') this.openCatalog();
       else if (act === 'back') this.showMain();
+      else if (act === 'graphics') { this.view = 'gfx'; this.gfxPanel.sync(); this.root.classList.add('gfx-open'); }
       else if (act === 'newdistrict') { this.game.buildDistrict(Math.floor(Math.random() * 1e9)); this.close(); }
       else if (act === 'car') {
         const keys = Object.keys(PLAYER_CARS);
@@ -200,7 +217,7 @@ export class Menu {
       }
       if (e.code !== 'Escape' || e.repeat) return;
       if (!this.open) this.openMenu();
-      else if (this.view === 'catalog') this.showMain();
+      else if (this.view === 'catalog' || this.view === 'gfx') this.showMain();
       else this.close();
     });
   }
@@ -250,7 +267,7 @@ export class Menu {
   showMain() {
     if (this.view === 'catalog') this.leaveCatalog();
     this.view = 'main';
-    this.root.classList.remove('catalog-open');
+    this.root.classList.remove('catalog-open', 'gfx-open');
   }
 
   openCatalog() {
