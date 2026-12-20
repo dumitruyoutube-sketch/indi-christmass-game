@@ -455,6 +455,12 @@ export function generateDistrict(seed) {
     colliders.push(c);
     return c;
   };
+  const doors = []; // входные двери всех зданий — адреса для доставки подарков
+  const addDoor = (x, z, rot, front) => {
+    const nx = Math.sin(rot);
+    const nz = Math.cos(rot);
+    doors.push({ x: x + nx * front, z: z + nz * front, nx, nz });
+  };
   const houses = []; // фахверковые дома с динамическим снегом на крыше (RoofSnow)
   const registerHouse = (collider, h, x, z, rot, k) => {
     const rec = { x, z, rot, k, roof: h.roof };
@@ -654,6 +660,7 @@ export function generateDistrict(seed) {
       big.rotation.y = (quarter * Math.PI) / 2;
       group.add(big);
       addHouseSource(big.position.x, big.position.z, quarter * Math.PI / 2, fd * kb);
+      addDoor(big.position.x, big.position.z, quarter * Math.PI / 2, (fd * kb) / 2);
       const odd = quarter % 2 === 1;
       const bc = addCollider(big.position.x, big.position.z, ((odd ? fd : fw) * kb) / 2 + 0.2, ((odd ? fw : fd) * kb) / 2 + 0.2, big.userData.height * kb);
       if (bigHouse) registerHouse(bc, bigHouse, big.position.x, big.position.z, quarter * Math.PI / 2, kb);
@@ -705,6 +712,7 @@ export function generateDistrict(seed) {
           b.rotation.y = rotY;
           group.add(b);
           addHouseSource(px, pz, rotY, sfd, isShop ? 45 : 22);
+          addDoor(px, pz, rotY, sfd / 2);
           if (isShop) shops.push({ x: px, z: pz, rotY });
           const hc = addCollider(px, pz, ex / 2 + 0.15, ez / 2 + 0.15, b.userData.height * k);
           if (fh) registerHouse(hc, fh, px, pz, rotY, k);
@@ -726,7 +734,7 @@ export function generateDistrict(seed) {
 
   const merged = mergeStatic(group);
   const ponds = merged.children.filter((o) => o.userData.isPond);
-  return { group: merged, colliders, ponds, sources, shops, snowmen, drifts, houses };
+  return { group: merged, colliders, ponds, sources, shops, snowmen, drifts, houses, doors };
 }
 
 export function disposeDistrict(group) {

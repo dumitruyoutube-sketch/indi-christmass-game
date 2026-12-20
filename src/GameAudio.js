@@ -379,6 +379,27 @@ export class GameAudio {
     n.start(t, Math.random() * 0.4, 0.3);
   }
 
+  // Звон колокольчиков при доставке подарка
+  chime() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    [784, 988, 1175, 1568].forEach((freq, i) => {
+      const t = t0 + i * 0.09;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g);
+      g.connect(this.master);
+      o.start(t);
+      o.stop(t + 0.55);
+    });
+  }
+
   horn() {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;

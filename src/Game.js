@@ -9,6 +9,7 @@ import { updatePonds } from './Pond.js';
 import { Splash } from './Splash.js';
 import { Snowmen } from './Snowmen.js';
 import { Drifts } from './Drifts.js';
+import { Missions } from './Missions.js';
 import { Weather } from './Weather.js';
 import { RoofSnow } from './RoofSnow.js';
 import { Menu } from './Menu.js';
@@ -197,6 +198,9 @@ export class Game {
     if (this.roofSnow) this.roofSnow.dispose();
     this.roofSnow = new RoofSnow(this.scene, this.district.houses, this.splash);
     this.player.reset();
+    if (!this.missions) this.missions = new Missions(this);
+    this.missions.setDistrict(this.district);
+    this.roadPuddles.hide.push(this.missions.group);
     this.camYaw = 0;
     this.camUser = 0;
     this.tracks.clear();
@@ -214,7 +218,7 @@ export class Game {
   }
 
   hudMute(muted) {
-    this.hud.textContent = `Esc — меню · W/S — газ/тормоз, A/D — руль, Shift — ручник, Пробел — прыжок, мышь (зажать) — камера, H — гудок, M — звук ${muted ? 'выкл' : 'вкл'}, N — ${this.dayNight && this.dayNight.target ? 'день' : 'ночь'}, R — новый район (seed ${this.seed})`;
+    this.hud.textContent = `Esc — меню · цель: развозить подарки · W/S — газ/тормоз, A/D — руль, Shift — ручник, Пробел — прыжок, мышь (зажать) — камера, H — гудок, M — звук ${muted ? 'выкл' : 'вкл'}, N — ${this.dayNight && this.dayNight.target ? 'день' : 'ночь'}, R — новый район (seed ${this.seed})`;
   }
 
   // Враг появляется на случайной позиции не ближе 10 единиц от игрока
@@ -427,6 +431,7 @@ export class Game {
     this.updateCarSnow(dt);
     this.roofSnow.update(dt);
     this.updateAvalanches();
+    this.missions.update(dt);
     this.drifts.update(dt);
     this.splash.update(dt);
     this.splash.setScale((window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)));
