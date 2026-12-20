@@ -25,6 +25,7 @@ import { SkyDome } from './Sky.js';
 import { DayNight } from './DayNight.js';
 import { Traffic } from './Traffic.js';
 import { Pedestrians } from './Pedestrians.js';
+import { Minimap } from './Minimap.js';
 import { updateCarLights } from './Cars80.js';
 
 const GROUND_SIZE = 140;
@@ -545,6 +546,7 @@ export class Game {
 
   start() {
     this.menu = new Menu(this);
+    this.minimap = new Minimap(this);
     this.maxRatio = Math.min(window.devicePixelRatio, 1.5);
     this.ratio = this.maxRatio;
     this.frameEma = 1 / 60;
@@ -553,6 +555,7 @@ export class Game {
       const raw = this.clock.getDelta();
       if (this.menu.open) { this.menu.frame(Math.min(raw, 0.1)); return; }
       this.update(Math.min(raw, 0.1));
+      this.minimap.update(Math.min(raw, 0.1));
       this.render();
       this.adaptResolution(raw);
     });

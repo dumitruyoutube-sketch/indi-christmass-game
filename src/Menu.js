@@ -219,6 +219,7 @@ export class Menu {
   setHud(on) {
     const el = document.getElementById('mis');
     if (el) el.style.display = on ? '' : 'none';
+    if (this.game.minimap) this.game.minimap.setVisible(on);
   }
 
   refresh() {
