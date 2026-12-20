@@ -4,6 +4,7 @@ import { createChristmasVW } from './Bus.js';
 import { createCyberpunkCar } from './Car.js';
 import { createPedestrian } from './Pedestrians.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
+import { createSantaSleigh } from './Santa.js';
 import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 import { createFachwerkHouse, mergeSettings } from './Fachwerk.js';
 import { createStreetLamp } from './Lamp.js';
@@ -139,6 +140,18 @@ export const ENTRIES = [
       addRoofSnow(mini, MINI_SNOW, v.snow);
       return finish(mini, v);
     },
+  },
+  {
+    cat: 'transport',
+    name: 'Санта на санях',
+    desc: 'Красные сани Санты с мешком подарков и упряжкой оленей; у вожака красный нос. В игре раз в минуту-другую пролетают над районом со звоном бубенцов, оставляют золотой шлейф и сбрасывают подарки.',
+    params: [
+      range('pairs', 'Пар оленей', 1, 4, 1, 3),
+      color('sleigh', 'Цвет саней', '#c62828'),
+      check('sack', 'Мешок с подарками', true),
+      range('scale', 'Масштаб', 0.5, 2, 0.05, 1),
+    ],
+    create: (v) => finish(createSantaSleigh({ pairs: v.pairs, sleighColor: hex(v.sleigh), sack: v.sack }), v),
   },
   {
     cat: 'transport',

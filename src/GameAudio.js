@@ -400,6 +400,28 @@ export class GameAudio {
     });
   }
 
+  // Звон бубенцов саней: короткая россыпь высоких «динь»
+  jingle(level = 0.05) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * (0.03 + Math.random() * 0.04);
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = 2200 + Math.random() * 1800;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.connect(g);
+      g.connect(this.master);
+      o.start(t);
+      o.stop(t + 0.4);
+    }
+  }
+
   // Сирена: непрерывный «вой»; level — громкость, on=false — выключить
   siren(on, level = 0.06) {
     if (!this.ctx || this.ctx.state !== 'running') return;

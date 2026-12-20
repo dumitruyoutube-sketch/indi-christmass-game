@@ -25,6 +25,7 @@ import { DayNight } from './DayNight.js';
 import { Traffic } from './Traffic.js';
 import { Pedestrians } from './Pedestrians.js';
 import { Minimap } from './Minimap.js';
+import { Santa } from './Santa.js';
 import { loadSettings, saveSettings, applyGraphics, FpsCounter } from './Graphics.js';
 import { effectMethods } from './GameEffects.js';
 import { cameraMethods } from './CameraRig.js';
@@ -164,6 +165,7 @@ export class Game {
     this.tracks = new Tracks(this.scene);
     this.traffic = new Traffic(this.scene, 14);
     this.pedestrians = new Pedestrians(this.scene, 36);
+    this.santa = new Santa(this.scene, this);
 
     this.snow = new Snow({ count: 9000 });
     this.scene.add(this.snow.points);
@@ -276,6 +278,7 @@ export class Game {
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.player);
     this.snowmen.update(dt, this.player, this.district.colliders);
+    this.santa.update(dt, this.player.mesh.position);
     this.traffic.setHalos(this.dayNight.night > 0.02);
     this.pedestrians.drifts = this.drifts;
     this.pedestrians.update(dt, this.player, this.traffic);

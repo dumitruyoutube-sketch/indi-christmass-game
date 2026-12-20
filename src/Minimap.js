@@ -119,6 +119,17 @@ export class Minimap {
       ctx.arc(x, z, r, 0, Math.PI * 2);
       ctx.fill();
     };
+    // Санта: красная звёздочка с золотым кольцом, пока он в небе
+    if (g.santa && g.santa.active) {
+      const sp = g.santa.pos;
+      ctx.fillStyle = '#ff3b3b';
+      ctx.strokeStyle = '#ffd24a';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.z, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     // Пешеходы
     for (let i = 0; i < g.pedestrians.active; i++) dot(g.pedestrians.people[i].x, g.pedestrians.people[i].z, 0.55, 'rgba(255,255,255,0.75)');
     // NPC-машины: полиция мигает, такси жёлтые, снегоуборщики оранжевые
