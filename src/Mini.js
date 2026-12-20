@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toon } from './Toon.js';
+import { toon, glossy } from './Toon.js';
+import { createWheelRig } from './Wheels.js';
 import { mergeByMaterial } from './Fachwerk.js';
 import {
   headlightMaterial, taillightMaterial, createGarlandLine, createMiniPineTree, createGiftBox, buildBulbMesh,
@@ -12,8 +13,8 @@ export const MINI_SNOW = { x: -0.37, y: 1.31, hx: 0.95, hz: 0.62, h: 0.08 };
 
 function createMaterials(opts) {
   return {
-    body: toon(opts.bodyColor),
-    white: toon(opts.roofColor),
+    body: glossy(opts.bodyColor),
+    white: glossy(opts.roofColor),
     chrome: toon(0xdce4ec),
     darkGrill: toon(0x1e242b),
     tire: toon(0x1c2024),
@@ -129,11 +130,12 @@ export function createMiniCooper(options = {}) {
     add(box(0.1, 0.13, 0.06), mats.taillight, xOff * 1.08, 0.53, -1.48);
   }
 
-  // Колёса
+  // Колёса: отдельные узлы (руль и вращение), в склейку не входят
+  const rigs = [];
   for (const [wx, wz] of [[-W / 2 + 0.02, 1.05], [W / 2 - 0.02, 1.05], [-W / 2 + 0.02, -1.02], [W / 2 - 0.02, -1.02]]) {
-    const wheel = createWheel(mats);
-    wheel.position.set(wx, 0.28, wz);
-    car.add(wheel);
+    const rig = createWheelRig(createWheel(mats), 0.28, wz > 0);
+    rig.steer.position.set(wx, 0.28, wz);
+    rigs.push(rig);
   }
 
   // Багажник с ёлкой и подарками, гирлянда по периметру
@@ -182,8 +184,10 @@ export function createMiniCooper(options = {}) {
   const merged = mergeByMaterial(car);
   const bulbMesh = buildBulbMesh(bulbs);
   if (bulbMesh) merged.add(bulbMesh);
+  rigs.forEach((r) => merged.add(r.steer));
   merged.rotation.y = Math.PI / 2; // нос из +Z в +X
   const pivot = new THREE.Group();
   pivot.add(merged);
+  pivot.userData.wheelRigs = rigs;
   return pivot;
 }

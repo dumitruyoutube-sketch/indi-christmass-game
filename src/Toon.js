@@ -23,6 +23,19 @@ export function toon(color, params = {}) {
   return mat;
 }
 
+// Глянцевый лак для кузовов машин: отражает небо и фонари, блик скользит по бортам
+export function glossy(color) {
+  const key = 'gloss' + color;
+  let mat = cache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshPhysicalMaterial({
+      color, roughness: 0.32, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.4,
+    });
+    cache.set(key, mat);
+  }
+  return mat;
+}
+
 // Toon с «ночным свечением»: ночью материал подсвечивается тёплым собственным цветом.
 // Для интерьера магазинов — внутри света нет, но он должен читаться через витрину.
 export function toonLit(color, params = {}) {

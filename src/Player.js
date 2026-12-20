@@ -80,12 +80,25 @@ export class Player {
     setRoofSnow(this.snowCap, this.snowSpec, this.snow);
   }
 
+  // Руль и вращение колёс: передние поворачиваются вслед за рулём, все катятся со скоростью
+  updateWheels(dt) {
+    const rigs = this.model && this.model.userData.wheelRigs;
+    if (!rigs) return;
+    const angle = this.steer * 0.5;
+    const s = this.mesh.scale.x;
+    for (const r of rigs) {
+      if (r.front) r.steer.rotation.y = angle;
+      r.roll.rotation.x += (this.vF * dt) / (r.radius * s);
+    }
+  }
+
   // Доля от максимальной скорости (для звука мотора)
   get speedRatio() {
     return Math.min(1, Math.hypot(this.vF, this.vL) / this.maxSpeed);
   }
 
   update(dt, surface = {}) {
+    this.updateWheels(dt);
     this.updateJump(dt);
     const inp = this.input;
     const air = this.mesh.position.y > this.groundY + 0.05;

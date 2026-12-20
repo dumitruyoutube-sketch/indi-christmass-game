@@ -251,7 +251,18 @@ export function createFachwerkHouse(rng, opts = {}) {
 // Запекает всю группу в ОДИН меш: цвет материалов уходит в вершинные цвета, материал общий.
 // Для дальних/массовых объектов (NPC-машины): один draw call вместо 10–20 на каждый проход
 // (основной, тени, отражение).
-export function bakeSingleMesh(root) {
+let bakedGloss = null;
+// Лакированный материал для запечённых машин: цвета берутся из вершин
+function glossBakedMaterial() {
+  if (!bakedGloss) {
+    bakedGloss = new THREE.MeshPhysicalMaterial({
+      vertexColors: true, roughness: 0.38, metalness: 0.22, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.2,
+    });
+  }
+  return bakedGloss;
+}
+
+export function bakeSingleMesh(root, { glossy: gloss = false } = {}) {
   root.updateMatrixWorld(true);
   const geos = [];
   const tmp = new THREE.Color();
@@ -277,7 +288,7 @@ export function bakeSingleMesh(root) {
     geos.push(g);
   });
   const out = new THREE.Group();
-  const mesh = new THREE.Mesh(mergeGeometries(geos), toon(0xffffff, { vertexColors: true }));
+  const mesh = new THREE.Mesh(mergeGeometries(geos), gloss ? glossBakedMaterial() : toon(0xffffff, { vertexColors: true }));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   out.add(mesh);

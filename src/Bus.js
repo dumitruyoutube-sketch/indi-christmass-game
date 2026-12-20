@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toon } from './Toon.js';
+import { toon, glossy } from './Toon.js';
+import { createWheelRig } from './Wheels.js';
 import { mergeByMaterial } from './Fachwerk.js';
 import { bulbMaterial, patchDayNight } from './Lights.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -17,8 +18,8 @@ export const taillightMaterial = patchDayNight(new THREE.MeshBasicMaterial({ col
 
 function createMaterials(opts) {
   return {
-    body: toon(opts.bodyColor),
-    upper: toon(opts.upperColor),
+    body: glossy(opts.bodyColor),
+    upper: glossy(opts.upperColor),
     chrome: toon(0xd8e0e8),
     tire: toon(0x22262b),
     glass: toon(0x3b5266),
@@ -232,11 +233,12 @@ export function createChristmasVW(options = {}) {
     bus.add(bumperSnow);
   }
 
-  // Колёса
+  // Колёса: отдельные узлы (руль и вращение), поэтому в склейку не входят
+  const rigs = [];
   [[-1, 1.25], [1, 1.25], [-1, -1.25], [1, -1.25]].forEach(([side, z]) => {
-    const wheel = createWheel(mats);
-    wheel.position.set(side * (W / 2 + 0.02), 0.38, z);
-    bus.add(wheel);
+    const rig = createWheelRig(createWheel(mats), 0.38, z > 0);
+    rig.steer.position.set(side * (W / 2 + 0.02), 0.38, z);
+    rigs.push(rig);
   });
 
   // Венок на носу
@@ -320,8 +322,10 @@ export function createChristmasVW(options = {}) {
   if (bulbMesh) merged.add(bulbMesh);
 
   // Нос из +Z в +X
+  rigs.forEach((r) => merged.add(r.steer));
   merged.rotation.y = Math.PI / 2;
   const pivot = new THREE.Group();
   pivot.add(merged);
+  pivot.userData.wheelRigs = rigs;
   return pivot;
 }

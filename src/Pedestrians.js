@@ -94,6 +94,7 @@ export class Pedestrians {
       speed: 0.8 + Math.random() * 0.5,
       lateral: (Math.random() - 0.5) * 0.7,
       heading: 0, phase: Math.random() * 6.28, state: 'walk', timer: 0, down: 0, cool: 0,
+      blockT: 0, bypass: 0, bypassCur: 0, dx: 0, dz: 1, blocker: null,
       x: 0, z: 0, scale: 0.92 + Math.random() * 0.16,
     };
     // цвета экземпляра
@@ -120,17 +121,22 @@ export class Pedestrians {
     const b = nodePos(p.to);
     p.len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     p.t = 0;
+    p.blockT = 0;
+    p.bypass = 0;
   }
 
   // Положение и курс по текущему отрезку; боковое смещение, чтобы люди не шли строго по одной линии
-  place(p) {
+  place(p, keepHeading = false) {
     const a = nodePos(p.from);
     const b = nodePos(p.to);
     const dx = (b[0] - a[0]) / p.len;
     const dz = (b[1] - a[1]) / p.len;
-    const off = p.cross ? 0 : p.lateral * 0.5;
+    p.dx = dx;
+    p.dz = dz;
+    const off = (p.cross ? 0 : p.lateral * 0.5) + p.bypassCur;
     p.x = a[0] + (b[0] - a[0]) * p.t - dz * off;
     p.z = a[1] + (b[1] - a[1]) * p.t + dx * off;
+    if (keepHeading) return;
     const target = Math.atan2(dx, dz);
     let d = target - p.heading;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -148,9 +154,24 @@ export class Pedestrians {
     return traffic.cars.some((c) => near(c.mesh.position.x, c.mesh.position.z) && c.speed > 0.5);
   }
 
+  // Стоящие машины — круглые препятствия; едущие не учитываем (их сбивает ударом)
+  obstacles(player, traffic) {
+    const out = [];
+    const add = (m, heading, moving) => {
+      if (moving) return;
+      const fx = Math.cos(heading);
+      const fz = -Math.sin(heading);
+      for (const off of [0.75, 0, -0.75]) out.push({ x: m.position.x + fx * off, z: m.position.z + fz * off, r: 0.8 });
+    };
+    add(player.mesh, player.heading, Math.hypot(player.vF, player.vL) > 1.2);
+    for (const c of traffic.cars) add(c.mesh, c.mesh.rotation.y, c.speed > 0.6);
+    return out;
+  }
+
   update(dt, player, traffic) {
     this.time += dt;
     this.hits.length = 0;
+    const obstacles = this.obstacles(player, traffic);
     const pp = player.mesh.position;
     const fx = Math.cos(player.heading);
     const fz = -Math.sin(player.heading);
@@ -162,7 +183,31 @@ export class Pedestrians {
         p.down += dt;
         if (p.down > 4) { p.state = 'walk'; p.down = 0; }
       } else {
-        if (p.state === 'wait') {
+        p.bypassCur += (p.bypass - p.bypassCur) * Math.min(1, dt * 2.5);
+        const ax = p.x + p.dx * 0.95;
+        const az = p.z + p.dz * 0.95;
+        const hitObs = p.state === 'wait' ? null : obstacles.find((o) => Math.hypot(ax - o.x, az - o.z) < o.r);
+        if (hitObs && p.state === 'walk') {
+          p.state = 'blocked';
+          p.blockT = 0;
+        }
+        if (p.state === 'blocked') {
+          if (!hitObs) p.state = 'walk';
+          else {
+            p.blockT += dt;
+            this.place(p, true); // боковой обход плавно сдвигает позицию и в ожидании
+            const want = Math.atan2(hitObs.x - p.x, hitObs.z - p.z);
+            p.heading += Math.atan2(Math.sin(want - p.heading), Math.cos(want - p.heading)) * Math.min(1, dt * 4);
+            if (p.blockT > 5) {
+              // Машина не уезжает: обходим сбоку, подальше от неё
+              const lat = (hitObs.x - p.x) * -p.dz + (hitObs.z - p.z) * p.dx;
+              const side = lat > 0 ? -1 : 1;
+              p.bypass = THREE.MathUtils.clamp(p.bypassCur + side * (Math.abs(lat) + 1.1), -2.6, 2.6);
+              p.state = 'walk';
+              p.blockT = 0;
+            }
+          }
+        } else if (p.state === 'wait') {
           p.timer -= dt;
           if (p.timer <= 0) {
             if (this.crossingBlocked(p, player, traffic)) p.timer = 0.4;
@@ -199,6 +244,7 @@ export class Pedestrians {
 
   write(p, idx) {
     const down = p.state === 'down';
+    const blocked = p.state === 'blocked';
     const walking = p.state === 'walk';
     if (walking) p.phase += 0.016 * p.speed * 9;
     const swing = walking ? Math.sin(p.phase) * 0.7 : 0;
@@ -214,7 +260,8 @@ export class Pedestrians {
     _base.compose(_v.set(p.x, bob, p.z), _q, _s);
     PARTS.forEach((part, k) => {
       if (part.pivot) {
-        const a = down ? 0.3 * part.swing : swing * part.swing;
+        const wave = blocked && part.key.startsWith('arm') ? -2.5 + Math.sin(this.time * 10 + (part.swing > 0 ? 0 : 1.6)) * 0.4 : null;
+        const a = wave !== null ? wave : down ? 0.3 * part.swing : swing * part.swing;
         _t.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
         _r.makeRotationX(a);
         _m.copy(_base).multiply(_t).multiply(_r);

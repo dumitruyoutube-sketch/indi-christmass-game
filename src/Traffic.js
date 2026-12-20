@@ -65,20 +65,20 @@ export class Traffic {
     // Шаблоны: бусики и киберпанк-машинки. Клонируются, геометрия общая.
     this.cars = [];
     this.carTemplates = PALETTES.map(([body, neon, accent]) => ({
-      group: bakeSingleMesh(createCyberpunkCar({ bodyColor: body, neonColor: neon, accentColor: accent })),
+      group: bakeSingleMesh(createCyberpunkCar({ bodyColor: body, neonColor: neon, accentColor: accent }), { glossy: true }),
       scale: 0.5,
       noseX: 1.3,
       snowSpec: CYBER_SNOW,
     }));
     this.busTemplates = BUS_PALETTES.map(([body, upper]) => ({
-      group: bakeSingleMesh(createChristmasVW({ bodyColor: body, upperColor: upper })),
+      group: bakeSingleMesh(createChristmasVW({ bodyColor: body, upperColor: upper }), { glossy: true }),
       scale: 0.55,
       noseX: 1.3,
       snowSpec: BUS_SNOW,
     }));
 
     this.miniTemplates = MINI_PALETTES.map(([body, roof]) => ({
-      group: bakeSingleMesh(createMiniCooper({ bodyColor: body, roofColor: roof })),
+      group: bakeSingleMesh(createMiniCooper({ bodyColor: body, roofColor: roof }), { glossy: true }),
       scale: 0.65,
       noseX: 1.3,
       snowSpec: MINI_SNOW,
