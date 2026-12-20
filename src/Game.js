@@ -288,7 +288,10 @@ export class Game {
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.player);
     this.snowmen.update(dt, this.player, this.district.colliders);
+    this.pedestrians.drifts = this.drifts;
     this.pedestrians.update(dt, this.player, this.traffic);
+    for (const p of this.pedestrians.puffs) this.splash.impactPuff(p.x, p.z, p.strength);
+    this.pedestrians.puffs.length = 0;
     this.updateEffects(dt);
     this.tracks.update(dt, this.player.mesh, this.player.mesh.position.y <= this.player.groundY + 0.02, isPaved);
     this.audio.update(dt, this.player.speedRatio, this.player.mesh.position.y > this.player.groundY + 0.05);

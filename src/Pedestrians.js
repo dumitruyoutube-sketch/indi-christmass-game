@@ -50,6 +50,11 @@ const PARTS = [
   { key: 'armR', geo: () => boxAt(0.12, 0.55, 0.14, 0.3, 1.04, 0), pivot: [0.3, 1.3, 0], swing: 0.8, color: 'coat' },
 ];
 
+PARTS.push(
+  { key: 'shovelWood', geo: () => boxAt(0.04, 0.95, 0.04, 0, 1.1 - 0.15, 0.32), pivot: [0, 1.1, 0.32], color: 'wood', show: (L) => L.shovel },
+  { key: 'shovelBlade', geo: () => merge([boxAt(0.3, 0.34, 0.03, 0, 1.1 - 0.78, 0.32), boxAt(0.06, 0.12, 0.05, 0, 1.1 - 0.56, 0.32)]), pivot: [0, 1.1, 0.32], color: 'metal', show: (L) => L.shovel }
+);
+
 const colorOf = { torso: 'coat', scarf: 'scarf', head: 'skin' };
 const node = (i, j, sx, sz) => ({ i, j, sx, sz });
 const nodePos = (n) => [(n.i - (GRID - 1) / 2) * BLOCK_PITCH + n.sx * WALK_OFFSET, (n.j - (GRID - 1) / 2) * BLOCK_PITCH + n.sz * WALK_OFFSET];
@@ -94,14 +99,17 @@ export class Pedestrians {
       this.group.add(mesh);
       return mesh;
     });
-    for (let i = 0; i < count; i++) this.people.push(this.spawn(i));
+    this.puffs = []; // снег из-под лопаты {x, z, strength} — забирает Game
+    this.drifts = null; // Game подставляет сугробы текущего района
+    for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2));
   }
 
-  spawn(index) {
+  spawn(index, shoveler = false) {
     const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
     const p = {
-      colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828 },
-      look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75 },
+      colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9 },
+      look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75, shovel: false },
+      digT: 0, digCool: 6 + Math.random() * 20, sink: 0, depth: 0, depthT: Math.random() * 0.3, trackT: 0,
       from, to: null, prev: null, cross: false, t: 0, len: 1,
       speed: 0.8 + Math.random() * 0.5,
       lateral: (Math.random() - 0.5) * 0.7,
@@ -109,11 +117,21 @@ export class Pedestrians {
       blockT: 0, bypass: 0, bypassCur: 0, dx: 0, dz: 1, blocker: null,
       x: 0, z: 0, scale: 0.92 + Math.random() * 0.16,
     };
-    // цвета экземпляра
-    PARTS.forEach((part, k) => {
+    // (цвета экземпляра выставляются ниже, после настройки роли)
+    const setColors = () => PARTS.forEach((part, k) => {
       const c = part.color || colorOf[part.key];
       this.meshes[k].setColorAt(index, _col.setHex(p.colors[c]));
     });
+    p.setColors = setColors;
+    if (shoveler) {
+      // Дворник: оранжевая куртка, ушанка, лопата; копает на тротуарах
+      p.shoveler = true;
+      p.colors.coat = 0xf07a1a;
+      p.colors.hat = 0x5a4632;
+      p.look = { hat: 'fur', coatLong: false, scarf: false, shovel: true };
+      p.speed = 0.7;
+    }
+    p.setColors();
     this.meshes.forEach((m) => { m.instanceColor.needsUpdate = true; });
     this.chooseNext(p);
     p.t = Math.random() * 0.9;
@@ -226,7 +244,41 @@ export class Pedestrians {
             else p.state = 'walk';
           }
         } else {
-          p.t += (p.speed * dt) / p.len;
+          // Снег под ногами: глубина обновляется раз в ~0.15 с; в сугробе идут медленнее и проваливаются
+          const dr = this.drifts;
+          if (dr) {
+            p.depthT -= dt;
+            if (p.depthT <= 0) {
+              p.depthT = 0.15;
+              p.depth = dr.depthAt(p.x, p.z);
+            }
+            p.trackT -= dt;
+            if (p.depth > 0.12 && p.trackT <= 0) {
+              p.trackT = 0.3;
+              dr.stamp(p.x, p.z, 0.26, 0.05); // протоптанная тропинка
+            }
+          }
+          let mul = 1 - 0.55 * Math.min(1, p.depth / 0.6);
+          // Дворник время от времени останавливается копать: идёт медленно и расчищает тротуар перед собой
+          if (p.shoveler) {
+            p.digCool -= dt;
+            if (p.digT <= 0 && p.digCool <= 0 && !p.cross) {
+              p.digT = 9 + Math.random() * 6;
+              p.digCool = 25 + Math.random() * 20;
+            }
+            if (p.digT > 0) {
+              p.digT -= dt;
+              mul = 0.3;
+              if (p.cross) p.digT = 0;
+              if (dr) {
+                const sx = p.x + p.dx * 0.8;
+                const sz = p.z + p.dz * 0.8;
+                dr.stamp(sx, sz, 1.0, dt * 5);
+                if (Math.random() < Math.min(1, dt * 4)) this.puffs.push({ x: sx, z: sz, strength: 1.3 });
+              }
+            }
+          }
+          p.t += (p.speed * mul * dt) / p.len;
           if (p.t >= 1) {
             p.prev = p.from;
             p.from = p.to;
@@ -260,7 +312,9 @@ export class Pedestrians {
     const walking = p.state === 'walk';
     if (walking) p.phase += 0.016 * p.speed * 9;
     const swing = walking ? Math.sin(p.phase) * 0.7 : 0;
-    const bob = walking ? Math.abs(Math.sin(p.phase)) * 0.04 : 0;
+    p.sink += (Math.min(0.42, p.depth * 0.42) - p.sink) * 0.2;
+    const dig = p.digT > 0 && walking;
+    const bob = (walking ? Math.abs(Math.sin(p.phase)) * 0.04 * (1 + p.depth * 1.5) : 0) - p.sink;
     const fall = down ? -Math.min(1, p.down / 0.35) * (Math.PI / 2 - 0.1) : 0;
     const yaw = down ? p.fallYaw : p.heading;
     // Человек падает назад относительно направления удара: разворачиваем лицом к машине
@@ -277,7 +331,13 @@ export class Pedestrians {
         return;
       }
       if (part.pivot) {
-        const wave = blocked && part.key.startsWith('arm') ? -2.5 + Math.sin(this.time * 10 + (part.swing > 0 ? 0 : 1.6)) * 0.4 : null;
+        let wave = blocked && part.key.startsWith('arm') ? -2.5 + Math.sin(this.time * 10 + (part.swing > 0 ? 0 : 1.6)) * 0.4 : null;
+        if (p.look.shovel && !down && !blocked) {
+          // Лопата в руках: при копании взмахи вперёд-назад, иначе несёт наперевес
+          const swingA = dig ? Math.sin(this.time * 4.5 + p.phase) * 0.5 : swing * 0.12;
+          if (part.key.startsWith('shovel')) wave = -0.85 + swingA;
+          else if (part.key.startsWith('arm')) wave = -1.0 + swingA * 0.5;
+        }
         const a = wave !== null ? wave : down ? 0.3 * part.swing : swing * part.swing;
         _t.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
         _r.makeRotationX(a);
