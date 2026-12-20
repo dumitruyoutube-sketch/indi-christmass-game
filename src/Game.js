@@ -24,6 +24,7 @@ import { Tracks } from './Tracks.js';
 import { SkyDome } from './Sky.js';
 import { DayNight } from './DayNight.js';
 import { Traffic } from './Traffic.js';
+import { Pedestrians } from './Pedestrians.js';
 
 const GROUND_SIZE = 140;
 
@@ -153,6 +154,7 @@ export class Game {
     this.shake = 0;
     this.tracks = new Tracks(this.scene);
     this.traffic = new Traffic(this.scene, 10);
+    this.pedestrians = new Pedestrians(this.scene, 36);
 
     this.snow = new Snow({ count: 6000 });
     this.scene.add(this.snow.points);
@@ -261,6 +263,7 @@ export class Game {
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.player);
     this.snowmen.update(dt, this.player, this.district.colliders);
+    this.pedestrians.update(dt, this.player, this.traffic);
     this.updateEffects(dt);
     this.tracks.update(dt, this.player.mesh, this.player.mesh.position.y <= this.player.groundY + 0.02, isPaved);
     this.audio.update(dt, this.player.speedRatio, this.player.mesh.position.y > this.player.groundY + 0.05);
@@ -403,6 +406,12 @@ export class Game {
       this.shake = Math.max(this.shake, 0.05);
     }
     this.snowmen.events.length = 0;
+    // Сбитые пешеходы: облачко снега и шлепок
+    for (const h of this.pedestrians.hits) {
+      this.splash.impactPuff(h.x, h.z, h.strength);
+      this.audio.splash(0.5);
+      this.shake = Math.max(this.shake, 0.04);
+    }
     this.shake *= Math.exp(-dt * 7);
 
     const speed = Math.hypot(pl.vF, pl.vL);

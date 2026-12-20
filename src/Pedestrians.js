@@ -1,0 +1,229 @@
+import * as THREE from 'three';
+import { toon } from './Toon.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Пешеходы: низкополигональные люди в зимней одежде гуляют по тротуарам кварталов и переходят
+// дорогу на перекрёстках (ждут, если рядом едет машина). Все люди рисуются семью InstancedMesh
+// (туловище, шарф/шапка, голова, ноги, руки) — несколько draw call'ов на всех сразу;
+// походка — качание ног и рук через матрицы экземпляров. Машина игрока сбивает их с ног.
+const BLOCK_PITCH = 20;
+const GRID = 4;
+const WALK_OFFSET = 6.2; // линия тротуара от центра квартала
+const SCALE = 0.55; // человек ≈ 0.95 в мире (бусик ≈ 1.0)
+
+const COATS = [0xc0392b, 0x2e6fb5, 0x2e8b57, 0x6a4c93, 0xe08a1e, 0x37474f, 0xd1478f, 0x8d6e4a, 0xeeeeee];
+const ACCENT = [0xd62828, 0xf4c20d, 0xffffff, 0x2b6fd6, 0x2e9b4f, 0xff7f50];
+const PANTS = [0x263238, 0x3e2f2a, 0x1f3a5f, 0x4a4a4a];
+const SKIN = [0xf1c8a5, 0xd9a273, 0xa87450, 0x7a4f35, 0xffdbc4];
+
+function boxAt(w, h, d, x, y, z) {
+  return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+}
+const merge = (geos) => {
+  const m = mergeGeometries(geos.map((g) => { g.deleteAttribute('uv'); return g; }));
+  geos.forEach((g) => g.dispose());
+  return m;
+};
+
+// Части тела в абсолютных координатах модели (лицом к +Z, рост ≈ 1.7); pivot — точка качания
+const PARTS = [
+  { key: 'torso', geo: () => merge([boxAt(0.46, 0.62, 0.26, 0, 1.03, 0), boxAt(0.5, 0.1, 0.3, 0, 0.74, 0)]) },
+  {
+    key: 'accent',
+    geo: () => merge([boxAt(0.5, 0.1, 0.3, 0, 1.36, 0), new THREE.CylinderGeometry(0.15, 0.17, 0.17, 8).translate(0, 1.72, 0)]),
+  },
+  { key: 'head', geo: () => new THREE.SphereGeometry(0.14, 8, 6).translate(0, 1.54, 0) },
+  { key: 'legL', geo: () => merge([boxAt(0.16, 0.72, 0.16, -0.1, 0.36, 0), boxAt(0.18, 0.12, 0.26, -0.1, 0.06, 0.04)]), pivot: [-0.1, 0.72, 0], swing: 1, color: 'pants' },
+  { key: 'legR', geo: () => merge([boxAt(0.16, 0.72, 0.16, 0.1, 0.36, 0), boxAt(0.18, 0.12, 0.26, 0.1, 0.06, 0.04)]), pivot: [0.1, 0.72, 0], swing: -1, color: 'pants' },
+  { key: 'armL', geo: () => boxAt(0.12, 0.55, 0.14, -0.3, 1.04, 0), pivot: [-0.3, 1.3, 0], swing: -0.8, color: 'coat' },
+  { key: 'armR', geo: () => boxAt(0.12, 0.55, 0.14, 0.3, 1.04, 0), pivot: [0.3, 1.3, 0], swing: 0.8, color: 'coat' },
+];
+
+const colorOf = { torso: 'coat', accent: 'accent', head: 'skin' };
+const node = (i, j, sx, sz) => ({ i, j, sx, sz });
+const nodePos = (n) => [(n.i - (GRID - 1) / 2) * BLOCK_PITCH + n.sx * WALK_OFFSET, (n.j - (GRID - 1) / 2) * BLOCK_PITCH + n.sz * WALK_OFFSET];
+const inGrid = (i, j) => i >= 0 && j >= 0 && i < GRID && j < GRID;
+
+function neighbors(n) {
+  const out = [
+    { to: node(n.i, n.j, -n.sx, n.sz), cross: false },
+    { to: node(n.i, n.j, n.sx, -n.sz), cross: false },
+  ];
+  if (inGrid(n.i + n.sx, n.j)) out.push({ to: node(n.i + n.sx, n.j, -n.sx, n.sz), cross: true });
+  if (inGrid(n.i, n.j + n.sz)) out.push({ to: node(n.i, n.j + n.sz, n.sx, -n.sz), cross: true });
+  return out;
+}
+
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const _m = new THREE.Matrix4();
+const _base = new THREE.Matrix4();
+const _t = new THREE.Matrix4();
+const _r = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _qx = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _s = new THREE.Vector3(SCALE, SCALE, SCALE);
+const _col = new THREE.Color();
+const AX = new THREE.Vector3(1, 0, 0);
+const AY = new THREE.Vector3(0, 1, 0);
+
+export class Pedestrians {
+  constructor(scene, count = 34) {
+    this.scene = scene;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.hits = [];
+    this.time = 0;
+    this.people = [];
+    this.meshes = PARTS.map((p) => {
+      const mesh = new THREE.InstancedMesh(p.geo(), toon(0xffffff), count);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      return mesh;
+    });
+    for (let i = 0; i < count; i++) this.people.push(this.spawn(i));
+  }
+
+  spawn(index) {
+    const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
+    const p = {
+      colors: { coat: pick(COATS), accent: pick(ACCENT), pants: pick(PANTS), skin: pick(SKIN) },
+      from, to: null, prev: null, cross: false, t: 0, len: 1,
+      speed: 0.8 + Math.random() * 0.5,
+      lateral: (Math.random() - 0.5) * 0.7,
+      heading: 0, phase: Math.random() * 6.28, state: 'walk', timer: 0, down: 0, cool: 0,
+      x: 0, z: 0, scale: 0.92 + Math.random() * 0.16,
+    };
+    // цвета экземпляра
+    PARTS.forEach((part, k) => {
+      const c = part.color || colorOf[part.key];
+      this.meshes[k].setColorAt(index, _col.setHex(p.colors[c]));
+    });
+    this.meshes.forEach((m) => { m.instanceColor.needsUpdate = true; });
+    this.chooseNext(p);
+    p.t = Math.random() * 0.9;
+    this.place(p);
+    return p;
+  }
+
+  chooseNext(p) {
+    const opts = neighbors(p.from).filter((o) => !(p.prev && o.to.i === p.prev.i && o.to.j === p.prev.j && o.to.sx === p.prev.sx && o.to.sz === p.prev.sz));
+    const weights = opts.map((o) => (o.cross ? 0.5 : 1));
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    let chosen = opts[0];
+    for (let i = 0; i < opts.length; i++) { r -= weights[i]; if (r <= 0) { chosen = opts[i]; break; } }
+    p.to = chosen.to;
+    p.cross = chosen.cross;
+    const a = nodePos(p.from);
+    const b = nodePos(p.to);
+    p.len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    p.t = 0;
+  }
+
+  // Положение и курс по текущему отрезку; боковое смещение, чтобы люди не шли строго по одной линии
+  place(p) {
+    const a = nodePos(p.from);
+    const b = nodePos(p.to);
+    const dx = (b[0] - a[0]) / p.len;
+    const dz = (b[1] - a[1]) / p.len;
+    const off = p.cross ? 0 : p.lateral * 0.5;
+    p.x = a[0] + (b[0] - a[0]) * p.t - dz * off;
+    p.z = a[1] + (b[1] - a[1]) * p.t + dx * off;
+    const target = Math.atan2(dx, dz);
+    let d = target - p.heading;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    p.heading += d * 0.2;
+  }
+
+  // Едет ли рядом машина, которая помешает переходу
+  crossingBlocked(p, player, traffic) {
+    const a = nodePos(p.from);
+    const b = nodePos(p.to);
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2;
+    const near = (x, z) => Math.hypot(x - mx, z - mz) < 8;
+    if (near(player.mesh.position.x, player.mesh.position.z) && Math.hypot(player.vF, player.vL) > 1.5) return true;
+    return traffic.cars.some((c) => near(c.mesh.position.x, c.mesh.position.z) && c.speed > 0.5);
+  }
+
+  update(dt, player, traffic) {
+    this.time += dt;
+    this.hits.length = 0;
+    const pp = player.mesh.position;
+    const fx = Math.cos(player.heading);
+    const fz = -Math.sin(player.heading);
+    const speed = Math.hypot(player.vF, player.vL);
+
+    this.people.forEach((p, idx) => {
+      p.cool -= dt;
+      if (p.state === 'down') {
+        p.down += dt;
+        if (p.down > 4) { p.state = 'walk'; p.down = 0; }
+      } else {
+        if (p.state === 'wait') {
+          p.timer -= dt;
+          if (p.timer <= 0) {
+            if (this.crossingBlocked(p, player, traffic)) p.timer = 0.4;
+            else p.state = 'walk';
+          }
+        } else {
+          p.t += (p.speed * dt) / p.len;
+          if (p.t >= 1) {
+            p.prev = p.from;
+            p.from = p.to;
+            this.chooseNext(p);
+            if (p.cross && this.crossingBlocked(p, player, traffic)) { p.state = 'wait'; p.timer = 0.4; }
+          }
+          this.place(p);
+        }
+        // Удар машины игрока (две окружности)
+        if (speed > 1.5 && p.cool <= 0) {
+          for (const off of [0.55, -0.55]) {
+            if (Math.hypot(p.x - (pp.x + fx * off), p.z - (pp.z + fz * off)) < 0.8) {
+              p.state = 'down';
+              p.down = 0;
+              p.cool = 6;
+              p.fallYaw = Math.atan2(p.x - pp.x, p.z - pp.z); // падает по ходу удара
+              this.hits.push({ x: p.x, z: p.z, strength: speed });
+              break;
+            }
+          }
+        }
+      }
+      this.write(p, idx);
+    });
+    for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+  }
+
+  write(p, idx) {
+    const down = p.state === 'down';
+    const walking = p.state === 'walk';
+    if (walking) p.phase += 0.016 * p.speed * 9;
+    const swing = walking ? Math.sin(p.phase) * 0.7 : 0;
+    const bob = walking ? Math.abs(Math.sin(p.phase)) * 0.04 : 0;
+    const fall = down ? -Math.min(1, p.down / 0.35) * (Math.PI / 2 - 0.1) : 0;
+    const yaw = down ? p.fallYaw : p.heading;
+    // Человек падает назад относительно направления удара: разворачиваем лицом к машине
+    _q.setFromAxisAngle(AY, down ? yaw + Math.PI : yaw);
+    _qx.setFromAxisAngle(AX, fall);
+    _q.multiply(_qx);
+    const s = SCALE * p.scale;
+    _s.set(s, s, s);
+    _base.compose(_v.set(p.x, bob, p.z), _q, _s);
+    PARTS.forEach((part, k) => {
+      if (part.pivot) {
+        const a = down ? 0.3 * part.swing : swing * part.swing;
+        _t.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
+        _r.makeRotationX(a);
+        _m.copy(_base).multiply(_t).multiply(_r);
+        _t.makeTranslation(-part.pivot[0], -part.pivot[1], -part.pivot[2]);
+        _m.multiply(_t);
+      } else {
+        _m.copy(_base);
+      }
+      this.meshes[k].setMatrixAt(idx, _m);
+    });
+  }
+}
