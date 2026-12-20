@@ -96,6 +96,52 @@ export class Drifts {
     return best;
   }
 
+  // Высота снежной поверхности над тротуаром в точке и мягкость снега (0 — утоптан, 1 — рыхлый).
+  // Форма берётся из эллипсоида сугроба, минус вмятины от колёс и ног (средняя просадка вершин рядом).
+  heightAt(x, z) {
+    let top = 0;
+    let packed = 0;
+    const out = this._hs || (this._hs = { h: 0, soft: 1 });
+    for (const c of this.chunks) {
+      if (c.grow < 1 || x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+      let ct = 0;
+      for (const b of c.blobs) {
+        const dx = x - b.x;
+        const dz = z - b.z;
+        const lx = dx * b.cos - dz * b.sin;
+        const lz = dx * b.sin + dz * b.cos;
+        const k = (lx / b.sx) ** 2 + (lz / b.sz) ** 2;
+        if (k >= 1) continue;
+        const h = b.sy * (0.35 + Math.sqrt(1 - k));
+        if (h > ct) ct = h;
+        if (b.packed > packed) packed = b.packed;
+      }
+      if (ct <= 0) continue;
+      // Вмятина: взвешенная средняя просадка верхних вершин в радиусе 0.7 м
+      if (c.deformed) {
+        const pos = c.geometry.attributes.position.array;
+        const orig = c.orig;
+        let sum = 0;
+        let wsum = 0;
+        for (let i = 0; i < pos.length; i += 3) {
+          if (orig[i + 1] < BASE_Y + 0.06) continue;
+          const ddx = pos[i] - x;
+          const ddz = pos[i + 2] - z;
+          const d2 = ddx * ddx + ddz * ddz;
+          if (d2 > 0.49) continue;
+          const w = 1 - d2 / 0.49;
+          sum += (orig[i + 1] - pos[i + 1]) * w;
+          wsum += w;
+        }
+        if (wsum > 0) ct = Math.max(0, ct - sum / wsum);
+      }
+      if (ct > top) top = ct;
+    }
+    out.h = top;
+    out.soft = 1 - 0.75 * packed;
+    return out;
+  }
+
   // Продавливает колесо в точке (x, z): вершины в радиусе r опускаются (колея), снег уплотняется
   stamp(x, z, r, depth) {
     let hit = false;

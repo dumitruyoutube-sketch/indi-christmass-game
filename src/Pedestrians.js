@@ -109,7 +109,7 @@ export class Pedestrians {
     const p = {
       colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9 },
       look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75, shovel: false },
-      digT: 0, digCool: 6 + Math.random() * 20, sink: 0, depth: 0, depthT: Math.random() * 0.3, trackT: 0,
+      digT: 0, digCool: 6 + Math.random() * 20, lift: 0, snowH: 0, sinkInto: 0, depth: 0, depthT: Math.random() * 0.3, lastSgn: 1,
       from, to: null, prev: null, cross: false, t: 0, len: 1,
       speed: 0.8 + Math.random() * 0.5,
       lateral: (Math.random() - 0.5) * 0.7,
@@ -249,16 +249,15 @@ export class Pedestrians {
           if (dr) {
             p.depthT -= dt;
             if (p.depthT <= 0) {
-              p.depthT = 0.15;
-              p.depth = dr.depthAt(p.x, p.z);
-            }
-            p.trackT -= dt;
-            if (p.depth > 0.12 && p.trackT <= 0) {
-              p.trackT = 0.3;
-              dr.stamp(p.x, p.z, 0.26, 0.05); // протоптанная тропинка
+              p.depthT = 0.12;
+              const hs = dr.heightAt(p.x, p.z);
+              p.snowH = hs.h;
+              // Рыхлый снег — проваливаемся глубже (по колено), утоптанный держит
+              p.sinkInto = hs.soft * Math.min(hs.h, 0.6) * 0.6;
             }
           }
-          let mul = 1 - 0.55 * Math.min(1, p.depth / 0.6);
+          p.depth = p.sinkInto;
+          let mul = 1 - 0.55 * Math.min(1, p.sinkInto / 0.3) - 0.2 * Math.min(1, p.snowH / 0.5);
           // Дворник время от времени останавливается копать: идёт медленно и расчищает тротуар перед собой
           if (p.shoveler) {
             p.digCool -= dt;
@@ -311,10 +310,22 @@ export class Pedestrians {
     const blocked = p.state === 'blocked';
     const walking = p.state === 'walk';
     if (walking) p.phase += 0.016 * p.speed * 9;
-    const swing = walking ? Math.sin(p.phase) * 0.7 : 0;
-    p.sink += (Math.min(0.42, p.depth * 0.42) - p.sink) * 0.2;
+    const swing = walking ? Math.sin(p.phase) * 0.7 * (1 + p.sinkInto * 1.6) : 0;
+    // Шаг: нога давит снег, каждый проход уплотняет его сильнее
+    if (walking) {
+      const sgn = Math.sin(p.phase) > 0 ? 1 : -1;
+      if (sgn !== p.lastSgn) {
+        p.lastSgn = sgn;
+        if (this.drifts && p.snowH > 0.04) {
+          const lat = 0.11 * sgn;
+          this.drifts.stamp(p.x - p.dz * lat, p.z + p.dx * lat, 0.2, 0.04 + 0.5 * p.sinkInto);
+        }
+      }
+    }
+    // Высота ног: вылезаем на сугроб и проваливаемся по мягкости снега, плавно
+    p.lift += (p.snowH - p.sinkInto - p.lift) * 0.18;
     const dig = p.digT > 0 && walking;
-    const bob = (walking ? Math.abs(Math.sin(p.phase)) * 0.04 * (1 + p.depth * 1.5) : 0) - p.sink;
+    const bob = (walking ? Math.abs(Math.sin(p.phase)) * 0.04 * (1 + p.sinkInto * 3) : 0) + p.lift;
     const fall = down ? -Math.min(1, p.down / 0.35) * (Math.PI / 2 - 0.1) : 0;
     const yaw = down ? p.fallYaw : p.heading;
     // Человек падает назад относительно направления удара: разворачиваем лицом к машине
@@ -356,7 +367,7 @@ export class Pedestrians {
 // colors: {coat, scarf, hat, hair, pants, skin}; look: {hat: beanie|santa|top|fur|none, coatLong, scarf};
 // stride — размах шага в радианах (0 — стоит)
 export function createPedestrian(colors = {}, stride = 0.5, look = {}) {
-  const c = { coat: COATS[0], scarf: ACCENT[0], hat: HATS[0], hatDark: 0x222222, hair: HAIR[0], pants: PANTS[0], skin: SKIN[0], white: 0xffffff, santa: 0xc62828, ...colors };
+  const c = { coat: COATS[0], scarf: ACCENT[0], hat: HATS[0], hatDark: 0x222222, hair: HAIR[0], pants: PANTS[0], skin: SKIN[0], white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, ...colors };
   const L = { hat: 'beanie', coatLong: false, scarf: true, ...look };
   const group = new THREE.Group();
   for (const part of PARTS) {
@@ -367,6 +378,12 @@ export function createPedestrian(colors = {}, stride = 0.5, look = {}) {
       mesh.geometry.translate(-px, -py, -pz);
       mesh.position.set(px, py, pz);
       mesh.rotation.x = stride * part.swing;
+      // С лопатой: руки держат её перед собой, dig (-0.5..0.5) — фаза взмаха
+      if (L.shovel) {
+        const dig = L.dig || 0;
+        if (part.key.startsWith('shovel')) mesh.rotation.x = -0.85 + dig;
+        else if (part.key.startsWith('arm')) mesh.rotation.x = -1.0 + dig * 0.5;
+      }
     }
     mesh.castShadow = true;
     group.add(mesh);

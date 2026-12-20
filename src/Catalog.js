@@ -345,6 +345,20 @@ export const ENTRIES = [
     create: (v) => finish(createPedestrian({ coat: hex(v.coat), scarf: hex(v.scarf), hat: hex(v.hatColor), hair: hex(v.hair), pants: hex(v.pants), skin: hex(v.skin) }, v.stride, { hat: v.hat, coatLong: v.longCoat, scarf: v.scarfOn }), v),
   },
   {
+    cat: 'people',
+    name: 'Дворник',
+    desc: 'Дворник в оранжевой куртке и ушанке с лопатой. Время от времени останавливается и расчищает тротуар: идёт медленно, копает, снег летит из-под лопаты, а сугроб перед ним исчезает.',
+    params: [
+      color('coat', 'Куртка', '#f07a1a'),
+      color('hat', 'Шапка', '#5a4632'),
+      color('pants', 'Штаны', '#263238'),
+      color('skin', 'Кожа', '#f1c8a5'),
+      range('dig', 'Взмах лопаты', -0.5, 0.5, 0.05, 0),
+      range('scale', 'Рост', 0.6, 1.6, 0.05, 1),
+    ],
+    create: (v) => finish(createPedestrian({ coat: hex(v.coat), hat: hex(v.hat), pants: hex(v.pants), skin: hex(v.skin) }, 0.2, { hat: 'fur', coatLong: false, scarf: false, shovel: true, dig: v.dig }), v),
+  },
+  {
     cat: 'nature',
     name: 'Подарки',
     desc: 'Коробки с лентами и бантами; лежат под ёлками.',
