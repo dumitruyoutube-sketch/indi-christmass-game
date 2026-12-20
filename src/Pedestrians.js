@@ -12,6 +12,9 @@ const WALK_OFFSET = 6.2; // линия тротуара от центра ква
 const SCALE = 0.55; // человек ≈ 0.95 в мире (бусик ≈ 1.0)
 
 const COATS = [0xc0392b, 0x2e6fb5, 0x2e8b57, 0x6a4c93, 0xe08a1e, 0x37474f, 0xd1478f, 0x8d6e4a, 0xeeeeee];
+const HATS = [0xd62828, 0xf4c20d, 0x2b6fd6, 0x2e9b4f, 0x333333, 0x8d6e4a, 0xffffff, 0xff7f50];
+const HAIR = [0x2b1d14, 0x5a3a22, 0xc9a063, 0x111111, 0xb5651d, 0x9e9e9e];
+const HAT_KINDS = ['beanie', 'beanie', 'santa', 'top', 'fur', 'none', 'none'];
 const ACCENT = [0xd62828, 0xf4c20d, 0xffffff, 0x2b6fd6, 0x2e9b4f, 0xff7f50];
 const PANTS = [0x263238, 0x3e2f2a, 0x1f3a5f, 0x4a4a4a];
 const SKIN = [0xf1c8a5, 0xd9a273, 0xa87450, 0x7a4f35, 0xffdbc4];
@@ -28,10 +31,18 @@ const merge = (geos) => {
 // Части тела в абсолютных координатах модели (лицом к +Z, рост ≈ 1.7); pivot — точка качания
 const PARTS = [
   { key: 'torso', geo: () => merge([boxAt(0.46, 0.62, 0.26, 0, 1.03, 0), boxAt(0.5, 0.1, 0.3, 0, 0.74, 0)]) },
-  {
-    key: 'accent',
-    geo: () => merge([boxAt(0.5, 0.1, 0.3, 0, 1.36, 0), new THREE.CylinderGeometry(0.15, 0.17, 0.17, 8).translate(0, 1.72, 0)]),
-  },
+  // Длинное пальто: полы ниже пояса
+  { key: 'skirt', geo: () => boxAt(0.52, 0.36, 0.3, 0, 0.56, 0), color: 'coat', show: (L) => L.coatLong },
+  // Шарф с хвостом
+  { key: 'scarf', geo: () => merge([boxAt(0.5, 0.1, 0.3, 0, 1.36, 0), boxAt(0.1, 0.3, 0.05, 0.1, 1.2, 0.16)]), show: (L) => L.scarf },
+  // Шапки: вязаная с помпоном, колпак Санты, цилиндр, ушанка; без шапки — волосы
+  { key: 'beanie', geo: () => merge([new THREE.SphereGeometry(0.155, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.57, 0), new THREE.CylinderGeometry(0.16, 0.16, 0.05, 8).translate(0, 1.57, 0)]), color: 'hat', show: (L) => L.hat === 'beanie' },
+  { key: 'pom', geo: () => new THREE.SphereGeometry(0.05, 6, 5).translate(0, 1.74, 0), color: 'white', show: (L) => L.hat === 'beanie' },
+  { key: 'santa', geo: () => new THREE.ConeGeometry(0.15, 0.32, 8).rotateX(-0.35).translate(0, 1.78, 0), color: 'santa', show: (L) => L.hat === 'santa' },
+  { key: 'santaFur', geo: () => merge([new THREE.CylinderGeometry(0.16, 0.16, 0.06, 8).translate(0, 1.62, 0), new THREE.SphereGeometry(0.05, 6, 5).translate(0, 1.93, -0.06)]), color: 'white', show: (L) => L.hat === 'santa' },
+  { key: 'top', geo: () => merge([new THREE.CylinderGeometry(0.21, 0.21, 0.03, 10).translate(0, 1.64, 0), new THREE.CylinderGeometry(0.13, 0.13, 0.24, 10).translate(0, 1.76, 0)]), color: 'hatDark', show: (L) => L.hat === 'top' },
+  { key: 'fur', geo: () => new THREE.CylinderGeometry(0.2, 0.17, 0.17, 9).translate(0, 1.65, 0), color: 'hat', show: (L) => L.hat === 'fur' },
+  { key: 'hair', geo: () => new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.62).translate(0, 1.56, -0.01), color: 'hair', show: (L) => L.hat === 'none' },
   { key: 'head', geo: () => new THREE.SphereGeometry(0.14, 8, 6).translate(0, 1.54, 0) },
   { key: 'legL', geo: () => merge([boxAt(0.16, 0.72, 0.16, -0.1, 0.36, 0), boxAt(0.18, 0.12, 0.26, -0.1, 0.06, 0.04)]), pivot: [-0.1, 0.72, 0], swing: 1, color: 'pants' },
   { key: 'legR', geo: () => merge([boxAt(0.16, 0.72, 0.16, 0.1, 0.36, 0), boxAt(0.18, 0.12, 0.26, 0.1, 0.06, 0.04)]), pivot: [0.1, 0.72, 0], swing: -1, color: 'pants' },
@@ -39,7 +50,7 @@ const PARTS = [
   { key: 'armR', geo: () => boxAt(0.12, 0.55, 0.14, 0.3, 1.04, 0), pivot: [0.3, 1.3, 0], swing: 0.8, color: 'coat' },
 ];
 
-const colorOf = { torso: 'coat', accent: 'accent', head: 'skin' };
+const colorOf = { torso: 'coat', scarf: 'scarf', head: 'skin' };
 const node = (i, j, sx, sz) => ({ i, j, sx, sz });
 const nodePos = (n) => [(n.i - (GRID - 1) / 2) * BLOCK_PITCH + n.sx * WALK_OFFSET, (n.j - (GRID - 1) / 2) * BLOCK_PITCH + n.sz * WALK_OFFSET];
 const inGrid = (i, j) => i >= 0 && j >= 0 && i < GRID && j < GRID;
@@ -89,7 +100,8 @@ export class Pedestrians {
   spawn(index) {
     const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
     const p = {
-      colors: { coat: pick(COATS), accent: pick(ACCENT), pants: pick(PANTS), skin: pick(SKIN) },
+      colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828 },
+      look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75 },
       from, to: null, prev: null, cross: false, t: 0, len: 1,
       speed: 0.8 + Math.random() * 0.5,
       lateral: (Math.random() - 0.5) * 0.7,
@@ -259,6 +271,11 @@ export class Pedestrians {
     _s.set(s, s, s);
     _base.compose(_v.set(p.x, bob, p.z), _q, _s);
     PARTS.forEach((part, k) => {
+      if (part.show && !part.show(p.look)) {
+        _m.makeScale(0, 0, 0);
+        this.meshes[k].setMatrixAt(idx, _m);
+        return;
+      }
       if (part.pivot) {
         const wave = blocked && part.key.startsWith('arm') ? -2.5 + Math.sin(this.time * 10 + (part.swing > 0 ? 0 : 1.6)) * 0.4 : null;
         const a = wave !== null ? wave : down ? 0.3 * part.swing : swing * part.swing;
@@ -276,11 +293,14 @@ export class Pedestrians {
 }
 
 // Одиночная модель человека (для каталога): те же части, что у пешеходов города.
-// colors: {coat, accent, pants, skin}; stride — размах шага в радианах (0 — стоит)
-export function createPedestrian(colors = {}, stride = 0.5) {
-  const c = { coat: COATS[0], accent: ACCENT[0], pants: PANTS[0], skin: SKIN[0], ...colors };
+// colors: {coat, scarf, hat, hair, pants, skin}; look: {hat: beanie|santa|top|fur|none, coatLong, scarf};
+// stride — размах шага в радианах (0 — стоит)
+export function createPedestrian(colors = {}, stride = 0.5, look = {}) {
+  const c = { coat: COATS[0], scarf: ACCENT[0], hat: HATS[0], hatDark: 0x222222, hair: HAIR[0], pants: PANTS[0], skin: SKIN[0], white: 0xffffff, santa: 0xc62828, ...colors };
+  const L = { hat: 'beanie', coatLong: false, scarf: true, ...look };
   const group = new THREE.Group();
   for (const part of PARTS) {
+    if (part.show && !part.show(L)) continue;
     const mesh = new THREE.Mesh(part.geo(), toon(c[part.color || colorOf[part.key]]));
     if (part.pivot) {
       const [px, py, pz] = part.pivot;
