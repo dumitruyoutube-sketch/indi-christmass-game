@@ -131,7 +131,11 @@ export class Minimap {
       ctx.stroke();
     }
     // Пешеходы
-    for (let i = 0; i < g.pedestrians.active; i++) dot(g.pedestrians.people[i].x, g.pedestrians.people[i].z, 0.55, 'rgba(255,255,255,0.75)');
+    for (let i = 0; i < g.pedestrians.active; i++) {
+      const pe = g.pedestrians.people[i];
+      if (pe.claus) dot(pe.x, pe.z, 1.1, '#ff3b3b'); // Дед Мороз — красная точка покрупнее
+      else dot(pe.x, pe.z, 0.55, 'rgba(255,255,255,0.75)');
+    }
     // NPC-машины: полиция мигает, такси жёлтые, снегоуборщики оранжевые
     const flash = Math.floor(this.t * 6) % 2 === 0;
     for (const c of g.traffic.cars) {

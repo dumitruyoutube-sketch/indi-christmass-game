@@ -108,10 +108,10 @@ export class Pedestrians {
     this.active = count; // сколько людей участвует (настройки графики)
     this.puffs = []; // снег из-под лопаты {x, z, strength} — забирает Game
     this.drifts = null; // Game подставляет сугробы текущего района
-    for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2));
+    for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2, i === 2));
   }
 
-  spawn(index, shoveler = false) {
+  spawn(index, shoveler = false, claus = false) {
     const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
     const p = {
       colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, dark: 0x2a1c14, gold: 0xe3b83a },
@@ -137,6 +137,16 @@ export class Pedestrians {
       p.colors.hat = 0x5a4632;
       p.look = { hat: 'fur', coatLong: false, scarf: false, shovel: true };
       p.speed = 0.7;
+    }
+    if (claus) {
+      // Дед Мороз: красная шуба до пят, колпак, борода и мешок; шагает неспешно и крупнее всех
+      p.claus = true;
+      p.colors.coat = 0xc62828;
+      p.colors.pants = 0x8e1b1b;
+      p.colors.skin = 0xf1c8a5;
+      p.look = { hat: 'santa', coatLong: true, scarf: false, shovel: false, claus: true };
+      p.speed = 0.75;
+      p.scale = 1.12;
     }
     p.setColors();
     this.meshes.forEach((m) => { m.instanceColor.needsUpdate = true; });
