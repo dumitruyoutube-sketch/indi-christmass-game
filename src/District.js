@@ -392,6 +392,28 @@ function addDrifts(rng, drifts, block, bx, bz) {
   }
 }
 
+// Высота поверхности: дорога 0, тротуар на ступеньке-бордюре, за тротуаром — снежный двор.
+// Бордюр — короткий скат (~0.3 м), по которому машина въезжает «на ступеньку».
+const WALK_H = 0.14;
+const LOT_H = 0.015;
+const smooth = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+export function terrainHeight(x, z) {
+  const half = (GRID * PITCH) / 2;
+  if (Math.abs(x) > half || Math.abs(z) > half) return 0;
+  const bi = Math.min(GRID - 1, Math.max(0, Math.floor((x + half) / PITCH)));
+  const bj = Math.min(GRID - 1, Math.max(0, Math.floor((z + half) / PITCH)));
+  const lx = Math.abs(x - (bi - (GRID - 1) / 2) * PITCH);
+  const lz = Math.abs(z - (bj - (GRID - 1) / 2) * PITCH);
+  const inset = Math.min(BLOCK / 2 - lx, BLOCK / 2 - lz); // от края квартала внутрь, <0 — дорога
+  if (inset < -0.2) return 0;
+  const up = smooth(-0.15, 0.2, inset); // бордюр
+  const down = smooth(SIDEWALK, SIDEWALK + 0.15, inset); // край тротуара → двор
+  return up * (WALK_H + (LOT_H - WALK_H) * down);
+}
+
 // true, если в точке дорога или тротуар (там снег убран, следов нет)
 export function isPaved(x, z) {
   const half = (GRID * PITCH) / 2;

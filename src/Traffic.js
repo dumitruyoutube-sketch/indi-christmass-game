@@ -3,6 +3,7 @@ import { createCyberpunkCar } from './Car.js';
 import { bakeSingleMesh } from './Fachwerk.js';
 import { GRID, PITCH, isPaved } from './District.js';
 import { haloMaterial } from './Lights.js';
+import { Suspension } from './Suspension.js';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, BUS_SNOW, CYBER_SNOW } from './CarSnow.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
@@ -122,7 +123,9 @@ export class Traffic {
       const tpl = list[Math.floor(index / lists.length) % list.length];
       const body = tpl.group.clone(true);
       body.scale.setScalar(tpl.scale);
-      mesh.add(body);
+      const suspNode = new THREE.Group();
+      suspNode.add(body);
+      mesh.add(suspNode);
       // Колёса: узлы руля и вращения, как у машины игрока
       const wheelRoot = new THREE.Group();
       wheelRoot.rotation.y = tpl.wheels.length ? tpl.wheels[0].frameRot : 0;
@@ -165,6 +168,8 @@ export class Traffic {
         cap,
         snowSpec: tpl.snowSpec,
         wheels,
+        susp: new Suspension(suspNode, 1),
+        prevSpeed: 0,
         halos,
         kind: tpl.kind,
         stopT: 6 + Math.random() * 12,
@@ -317,6 +322,14 @@ export class Traffic {
     m.position.x = nx;
     m.position.z = nz;
     m.rotation.y = car.heading;
+
+    // Подвеска: клевок при торможении/разгоне и крен в повороте (кузов качается на пружинах)
+    if (dt > 0) {
+      const acc = (car.speed - car.prevSpeed) / dt;
+      car.prevSpeed = car.speed;
+      const yaw = Math.atan2(Math.sin(car.heading - car.prevHeading), Math.cos(car.heading - car.prevHeading)) / dt;
+      car.susp.update(dt, 0, 0, 0, THREE.MathUtils.clamp(acc * 0.012, -0.05, 0.05), THREE.MathUtils.clamp(yaw * car.speed * 0.006, -0.06, 0.06));
+    }
 
     // Колёса: передние поворачиваются по скорости разворота корпуса, все катятся
     if (dt > 0) {

@@ -17,7 +17,7 @@ import { createRoadPuddles, updateRoadPuddles, inPuddle } from './Puddles.js';
 import { updateLights } from './Lights.js';
 import { GameAudio } from './GameAudio.js';
 import { toon } from './Toon.js';
-import { generateDistrict, disposeDistrict, isPaved, createSnowman } from './District.js';
+import { generateDistrict, disposeDistrict, isPaved, terrainHeight, createSnowman } from './District.js';
 import { haloMaterial } from './Lights.js';
 import { Tracks } from './Tracks.js';
 import { SkyDome } from './Sky.js';
@@ -271,7 +271,7 @@ export class Game {
       this.drifts.depthAt(pp.x - pcos * 0.6, pp.z - psin * 0.6)
     );
     const isPlow = this.player.carKind === 'plow';
-    this.player.update(dt, { paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
+    this.player.update(dt, { heightAt: terrainHeight, paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
     this.updateSpecialCars(dt, isPlow);
     const moved = Math.hypot(this.player.mesh.position.x - this.lastPos.x, this.player.mesh.position.z - this.lastPos.z);
     this.traffic.playerSpeed = Math.hypot(this.player.vF, this.player.vL);

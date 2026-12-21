@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createChristmasVW } from './Bus.js';
 import { addRoofSnow, setRoofSnow, BUS_SNOW } from './CarSnow.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
+import { Suspension } from './Suspension.js';
 import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 
 // Машины, на которых можно ехать: нос вдоль +X, scale подобран так, чтобы колёса совпадали с эффектами
@@ -45,6 +46,13 @@ export class Player {
     // Контейнер машины: свет DayNight и снег крепятся к нему, модель внутри меняется (setCar)
     this.mesh = new THREE.Group();
     this.mesh.position.y = this.groundY;
+    this.suspNode = new THREE.Group(); // сюда крепится модель, подвеска качает этот узел
+    this.mesh.add(this.suspNode);
+    this.susp = new Suspension(this.suspNode);
+    this.tilt = 1; // доля наклона по рельефу (в воздухе гаснет)
+    this.landVel = 0;
+    this.wheelBase = 1.1; // полуколея и полубаза для 4 точек опоры; уточняются в setCar
+    this.wheelTrack = 0.55;
     let saved = 'bus';
     try { saved = localStorage.getItem('playerCar') || 'bus'; } catch (e) { /* нет хранилища */ }
     this.setCar(PLAYER_CARS[saved] ? saved : 'bus');
@@ -54,18 +62,28 @@ export class Player {
   setCar(kind) {
     const def = PLAYER_CARS[kind];
     if (this.model) {
-      this.mesh.remove(this.model);
+      this.suspNode.remove(this.model);
       this.model.traverse((o) => o.geometry && o.geometry.dispose());
     }
-    if (this.snowCap) this.mesh.remove(this.snowCap);
+    if (this.snowCap) this.suspNode.remove(this.snowCap);
     this.model = def.create();
     this.model.traverse((o) => {
       if (o.isMesh) o.castShadow = true;
     });
-    this.mesh.add(this.model);
+    this.suspNode.add(this.model);
     this.mesh.scale.setScalar(def.scale);
+    this.susp.scale = def.scale;
+    // Точки опоры колёс: по габаритам модели (нос вдоль +X)
+    this.mesh.rotation.set(0, 0, 0);
+    const savedPos = this.mesh.position.clone();
+    this.mesh.position.set(0, 0, 0);
+    this.mesh.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(this.model);
+    this.mesh.position.copy(savedPos);
+    this.wheelBase = Math.max(0.6, (bb.max.x - bb.min.x) * 0.34);
+    this.wheelTrack = Math.max(0.35, (bb.max.z - bb.min.z) * 0.42);
     this.snowSpec = def.snow;
-    this.snowCap = addRoofSnow(this.mesh, def.snow, this.snow);
+    this.snowCap = addRoofSnow(this.suspNode, def.snow, this.snow);
     this.carKind = kind;
     try { localStorage.setItem('playerCar', kind); } catch (e) { /* нет хранилища */ }
   }
@@ -79,6 +97,8 @@ export class Player {
     this.yawRate = 0;
     this.steer = 0;
     this.velocityY = 0;
+    this.groundY = 0;
+    this.susp.reset();
     this.knock.set(0, 0);
     this.snow = 0.8;
     setRoofSnow(this.snowCap, this.snowSpec, this.snow);
@@ -180,12 +200,45 @@ export class Player {
 
     this.collide();
 
+    // Рельеф под четырьмя колёсами: высота кузова, наклон по уклону, подвеска
+    const hf = surface.heightAt;
+    let gy = 0;
+    let gPitch = 0;
+    let gRoll = 0;
+    if (hf) {
+      const hx = fx * this.wheelBase;
+      const hz = fz * this.wheelBase;
+      const sx = rx * this.wheelTrack;
+      const sz = rz * this.wheelTrack;
+      const fl = hf(pos.x + hx - sx, pos.z + hz - sz);
+      const fr = hf(pos.x + hx + sx, pos.z + hz + sz);
+      const rl = hf(pos.x - hx - sx, pos.z - hz - sz);
+      const rr = hf(pos.x - hx + sx, pos.z - hz + sz);
+      gy = (fl + fr + rl + rr) / 4;
+      gPitch = Math.atan2(fl + fr - rl - rr, 4 * this.wheelBase);
+      gRoll = Math.atan2(fl + rl - fr - rr, 4 * this.wheelTrack);
+    }
+    const wasAir = air;
+    const dGround = gy - this.groundY;
+    this.groundY = gy;
+    if (!wasAir || pos.y < gy) {
+      pos.y = gy; // на земле: стоим на высоте опор (бордюр, тротуар)
+      // колесо упёрлось в бордюр — машина слегка замедляется
+      if (dGround > 0.004) this.vF *= 1 - Math.min(0.2, dGround * 2.2);
+    }
+    this.tilt += ((wasAir ? 0 : 1) - this.tilt) * Math.min(1, dt * 6);
+    if (this.landVel) {
+      this.susp.kick(this.landVel * 0.2); // приземление: подвеска проседает и отскакивает
+      this.landVel = 0;
+    }
+    this.susp.update(dt, gy, gPitch * this.tilt, gRoll * this.tilt);
+
     // Положение корпуса: курс + крен в поворотах + клевок при разгоне/торможении
     const accelNow = (this.vF - vBefore) / Math.max(dt, 1e-4);
     this.pitch += (THREE.MathUtils.clamp(accelNow * 0.004, -0.07, 0.07) - this.pitch) * Math.min(1, dt * 8);
     const rollTarget = THREE.MathUtils.clamp(this.yawRate * this.vF * 0.006 + this.vL * 0.01, -0.1, 0.1);
     this.roll += (rollTarget - this.roll) * Math.min(1, dt * 8);
-    this.mesh.rotation.set(this.roll, this.heading, this.pitch, 'YXZ');
+    this.mesh.rotation.set(this.roll + gRoll * this.tilt, this.heading, this.pitch + gPitch * this.tilt, 'YXZ');
     this.direction.set(fx, 0, fz); // куда смотрит нос
   }
 
@@ -274,6 +327,7 @@ export class Player {
       this.mesh.position.y += this.velocityY * dt;
       if (this.mesh.position.y <= this.groundY) {
         this.mesh.position.y = this.groundY;
+        if (this.velocityY < -2) this.landVel = this.velocityY;
         this.velocityY = 0;
       }
     }
