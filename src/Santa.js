@@ -340,3 +340,57 @@ export class Santa {
     }
   }
 }
+
+// Олень Рудольф: отдельная модель для каталога. Нос вдоль +X, красный светящийся нос.
+export function createRudolph(options = {}) {
+  const o = { fur: 0x8a5a35, antlers: true, nose: true, scarf: true, ...options };
+  const mats = {
+    fur: toon(o.fur),
+    light: toon(0xc9a27a),
+    white: toon(0xffffff),
+    dark: toon(0x2a1c14),
+    antler: toon(0xd9c9a0),
+    scarf: toon(0xd62828),
+    eye: toon(0x111111),
+  };
+  const g = new THREE.Group();
+  const part = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    g.add(m);
+    return m;
+  };
+  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  part(B(1.0, 0.45, 0.4), mats.fur, 0, 0.95, 0); // туловище
+  part(B(0.4, 0.22, 0.3), mats.light, -0.05, 0.8, 0); // светлое брюшко
+  part(B(0.25, 0.5, 0.25), mats.fur, 0.55, 1.2, 0, 0, 0, -0.5); // шея
+  part(B(0.38, 0.26, 0.24), mats.light, 0.85, 1.42, 0); // морда
+  part(B(0.2, 0.24, 0.26), mats.fur, 0.68, 1.52, 0); // лоб
+  part(B(0.12, 0.12, 0.4), mats.white, -0.55, 1.05, 0); // хвост
+  for (const z of [-0.12, 0.12]) {
+    part(B(0.07, 0.07, 0.03), mats.eye, 0.94, 1.5, z * 1.45); // глаза
+    part(B(0.12, 0.2, 0.06), mats.fur, 0.62, 1.66, z * 1.6, 0.5 * Math.sign(z), 0, 0.2); // уши
+    if (o.antlers) {
+      part(B(0.05, 0.4, 0.05), mats.antler, 0.7, 1.82, z * 1.2, 0, 0, 0.3);
+      part(B(0.05, 0.25, 0.05), mats.antler, 0.8, 2.02, z * 1.9, 0, 0, -0.4);
+      part(B(0.05, 0.2, 0.05), mats.antler, 0.58, 1.95, z * 1.6, 0, 0, 0.5);
+    }
+  }
+  if (o.scarf) part(B(0.22, 0.14, 0.34), mats.scarf, 0.42, 1.2, 0);
+  // ноги
+  for (const x of [-0.38, 0.38]) {
+    for (const z of [-0.14, 0.14]) {
+      part(B(0.1, 0.75, 0.1), mats.fur, x, 0.375, z);
+      part(B(0.12, 0.08, 0.12), mats.dark, x, 0.04, z); // копыто
+    }
+  }
+  if (o.nose) {
+    part(new THREE.SphereGeometry(0.09, 8, 6), taillightMaterial, 1.06, 1.42, 0);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: Snow.flakeTexture(), color: 0xff3030, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.scale.setScalar(0.9);
+    halo.position.set(1.06, 1.42, 0);
+    g.add(halo);
+  }
+  return g;
+}

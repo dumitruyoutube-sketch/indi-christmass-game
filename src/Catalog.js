@@ -4,7 +4,7 @@ import { createChristmasVW } from './Bus.js';
 import { createCyberpunkCar } from './Car.js';
 import { createPedestrian } from './Pedestrians.js';
 import { createMiniCooper, MINI_SNOW } from './Mini.js';
-import { createSantaSleigh } from './Santa.js';
+import { createSantaSleigh, createRudolph } from './Santa.js';
 import { createTaxi, createPolice, createSnowplow, SEDAN_SNOW, PLOW_SNOW } from './Cars80.js';
 import { createFachwerkHouse, mergeSettings } from './Fachwerk.js';
 import { createStreetLamp } from './Lamp.js';
@@ -152,6 +152,19 @@ export const ENTRIES = [
       range('scale', 'Масштаб', 0.5, 2, 0.05, 1),
     ],
     create: (v) => finish(createSantaSleigh({ pairs: v.pairs, sleighColor: hex(v.sleigh), sack: v.sack }), v),
+  },
+  {
+    cat: 'transport',
+    name: 'Олень Рудольф',
+    desc: 'Северный олень с красным светящимся носом: рога, шарф, светлое брюшко.',
+    params: [
+      color('fur', 'Цвет шерсти', '#8a5a35'),
+      check('antlers', 'Рога', true),
+      check('nose', 'Красный нос', true),
+      check('scarf', 'Шарф', true),
+      range('scale', 'Масштаб', 0.5, 2, 0.05, 1),
+    ],
+    create: (v) => finish(createRudolph({ fur: hex(v.fur), antlers: v.antlers, nose: v.nose, scarf: v.scarf }), v),
   },
   {
     cat: 'transport',
