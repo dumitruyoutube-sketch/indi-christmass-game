@@ -293,7 +293,13 @@ export class Santa {
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
     mesh.castShadow = true;
     this.game.scene.add(mesh);
-    this.gifts.push({ mesh, vy: 0, spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), landed: false, life: 0 });
+    // Свечение: золотое — очки, голубое — секунды к таймеру заказа
+    const kind = Math.random() < 0.3 ? 'time' : 'score';
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: Snow.flakeTexture(), color: kind === 'time' ? 0x6fd0ff : 0xffd24a, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.setScalar(2.4);
+    glow.position.y = 0.4;
+    mesh.add(glow);
+    this.gifts.push({ mesh, glow, kind, vy: 0, spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), landed: false, life: 0 });
   }
 
   updateGifts(dt) {
@@ -306,7 +312,7 @@ export class Santa {
         g.mesh.rotation.y += g.spin.y * dt;
         if (g.mesh.position.y <= 0.35) {
           g.landed = true;
-          g.mesh.position.y = 0.2;
+          g.mesh.position.y = 0.3;
           g.mesh.rotation.set(0, g.mesh.rotation.y, 0);
           this.game.splash.impactPuff(g.mesh.position.x, g.mesh.position.z, 3);
           const d = Math.hypot(g.mesh.position.x - this.game.player.mesh.position.x, g.mesh.position.z - this.game.player.mesh.position.z);
@@ -314,9 +320,19 @@ export class Santa {
         }
       } else {
         g.life += dt;
-        // подарок лежит в снегу ~20 с, потом заметается
-        if (g.life > 18) g.mesh.position.y -= dt * 0.15;
-        if (g.life > 21) {
+        // подарок покачивается и светится ~30 с (последние 6 с мигает), потом заметается
+        g.mesh.position.y = 0.3 + Math.sin(g.life * 3) * 0.08 - Math.max(0, g.life - 30) * 0.15;
+        g.mesh.rotation.y += dt * 1.2;
+        g.glow.material.opacity = g.life > 24 ? (Math.floor(g.life * 5) % 2 ? 0.15 : 0.8) : 0.8;
+        // подбор: подъехать к подарку почти вплотную
+        const pp = this.game.player.mesh.position;
+        if (g.life < 30 && Math.hypot(g.mesh.position.x - pp.x, g.mesh.position.z - pp.z) < 2.6 && pp.y < 1.5) {
+          this.game.missions.bonusGift(g.kind);
+          this.game.audio.chime();
+          this.game.splash.impactPuff(g.mesh.position.x, g.mesh.position.z, 2);
+          g.life = 99;
+        }
+        if (g.life > 33) {
           this.game.scene.remove(g.mesh);
           this.gifts.splice(i, 1);
         }

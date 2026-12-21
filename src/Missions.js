@@ -187,6 +187,21 @@ export class Missions {
     }
   }
 
+  // Подарок от Санты: +очки, а подарок с голубым свечением добавляет секунды к активному заказу
+  bonusGift(kind) {
+    if (kind === 'time' && this.state === 'active') {
+      this.timeLeft += 6;
+      this.toast('🎁 Подарок от Санты: +6 с');
+    } else {
+      this.score += 75;
+      this.toast('🎁 Подарок от Санты: +75');
+    }
+    if (this.score > this.best) {
+      this.best = this.score;
+      try { localStorage.setItem('giftBest', String(this.best)); } catch (e) { /* без хранилища */ }
+    }
+  }
+
   deliver(t) {
     const g = this.game;
     const pl = g.player.mesh.position;
