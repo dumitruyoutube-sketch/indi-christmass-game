@@ -100,7 +100,7 @@ function drawFacade(style, ground) {
 }
 
 const matCache = new Map();
-function wallMaterial(style, ground) {
+export function wallMaterial(style, ground) {
   const key = style.id + (ground ? ':g' : '');
   if (matCache.has(key)) return matCache.get(key);
   const { color, bump } = drawFacade(style, ground);
@@ -117,7 +117,7 @@ function wallMaterial(style, ground) {
 }
 
 // Параллелепипед стены: UV масштабируются под размер, чтобы кирпич был одного размера
-function wallBox(w, h, d) {
+export function wallBox(w, h, d) {
   const g = new THREE.BoxGeometry(w, h, d);
   const uv = g.attributes.uv;
   for (let f = 0; f < 6; f++) {

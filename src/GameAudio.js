@@ -400,6 +400,31 @@ export class GameAudio {
     });
   }
 
+  // Удар церковного колокола: негармоничные обертоны с долгим затуханием
+  bell(level = 0.1, pitch = 196) {
+    if (!this.ctx || this.ctx.state !== 'running' || level < 0.004) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // (кратность частоты, громкость, затухание): минорная терция в обертонах — «колокольный» тембр
+    const partials = [[0.5, 0.5, 5.5], [1, 1, 4.5], [1.2, 0.55, 3.6], [1.5, 0.4, 3], [2, 0.5, 2.4], [2.51, 0.25, 1.8], [3.0, 0.2, 1.4], [4.1, 0.12, 0.9]];
+    const bus = ctx.createGain();
+    bus.gain.value = level;
+    bus.connect(this.master);
+    for (const [k, v, dec] of partials) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = pitch * k * (1 + (Math.random() - 0.5) * 0.002);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+      o.connect(g);
+      g.connect(bus);
+      o.start(t);
+      o.stop(t + dec + 0.05);
+    }
+  }
+
   // Звон бубенцов саней: короткая россыпь высоких «динь»
   jingle(level = 0.05) {
     if (!this.ctx || this.ctx.state !== 'running') return;

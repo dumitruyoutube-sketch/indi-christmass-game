@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon } from './Toon.js';
 import { createFachwerkHouse } from './Fachwerk.js';
-import { createCityBuilding } from './City.js';
+import { createCityBuilding, CITY_STYLES, wallMaterial, wallBox } from './City.js';
 import { bulbMaterial, windowMaterial } from './Lights.js';
 import { createStreetLamp } from './Lamp.js';
 import { createPond } from './Pond.js';
@@ -205,12 +205,14 @@ export function createChurch(rng, opts = {}) {
   const g = new THREE.Group();
   const w = 6, d = 8, h = 5;
   const tw = 3.2, th = 10.5;
-  const wallColor = opts.wallColor ?? (rng() < 0.5 ? 0xb8a58f : 0x9c8d7e); // песчаник / коричневый камень
   const STONE_LIGHT = 0xe6dfd2; // обработка проёмов, карнизы
   const STONE_BASE = 0x6c6157; // цоколь
   const DARK = 0x2b2420; // створки, переплёты
   const snowColor = 0xffffff;
-  const wall = toon(wallColor);
+  const wallStyle = CITY_STYLES.find((s) => s.id === (opts.style ?? ['brown', 'lime', 'grey', 'brick'][Math.floor(rng() * 4)])) || CITY_STYLES[1];
+  let wall = wallMaterial(wallStyle); // та же текстура, что у нью-йоркских многоэтажек
+  if (opts.wallColor != null) { wall = wall.clone(); wall.color.set(opts.wallColor); }
+  const wallColor = opts.wallColor ?? new THREE.Color(wallStyle.base).getHex();
   const roofMat = toon(opts.roofColor ?? 0x3e4a63);
   const snowMat = toon(snowColor);
   const T = 0.06;
@@ -221,9 +223,9 @@ export function createChurch(rng, opts = {}) {
   const extFront = front + stepsD;
 
   // Основные объёмы: неф и колокольня на цоколе
-  const nave = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall));
+  const nave = shadowed(new THREE.Mesh(wallBox(w, h, d), wall));
   nave.position.y = h / 2;
-  const tower = shadowed(new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw), wall));
+  const tower = shadowed(new THREE.Mesh(wallBox(tw, th, tw), wall));
   tower.position.set(0, th / 2, tz);
   const roof = shadowed(new THREE.Mesh(gableGeometry(w + 0.7, d + 0.7, 2.8), roofMat));
   roof.position.y = h;
@@ -257,9 +259,12 @@ export function createChurch(rng, opts = {}) {
 
   // Контрфорсы вдоль нефа с наклонным навершием; между ними — стрельчатые окна
   const bayZ = [-3.6, -1.2, 1.2, 3.6];
+  const buttresses = [];
   for (const sx of [-1, 1]) {
     for (const z of bayZ) {
-      stone.box(0.5, h - 0.7, 0.55, sx * (w / 2 + 0.22), (h - 0.7) / 2 + 0.7 - 0.0, z, wallColor);
+      const bg = wallBox(0.5, h - 0.7, 0.55);
+      bg.translate(sx * (w / 2 + 0.22), (h - 0.7) / 2 + 0.7, z);
+      buttresses.push(bg);
       stone.box(0.56, 0.12, 0.62, sx * (w / 2 + 0.22), h - 0.9, z, STONE_LIGHT);
       stone.box(0.4, 0.08, 0.46, sx * (w / 2 + 0.22), h - 0.82, z, snowColor);
       stone.box(0.64, 0.3, 0.7, sx * (w / 2 + 0.26), 0.95, z, STONE_BASE);
@@ -274,6 +279,8 @@ export function createChurch(rng, opts = {}) {
       stone.box(0.3, 0.1, 1.2, face + sx * 0.1, 1.5, z, STONE_LIGHT); // подоконник
     }
   }
+  const buttMesh = shadowed(new THREE.Mesh(mergeGeometries(buttresses), wall));
+  g.add(buttMesh);
   // Портал колокольни: три ступенчатые арки, створки и стрельчатое окно-люнет
   const zf = front;
   stone.add(archGeometry(2.4, 3.7, 0.12), STONE_LIGHT, 0, 0.1, zf);
@@ -653,6 +660,7 @@ export function generateDistrict(seed) {
     colliders.push(c);
     return c;
   };
+  const churches = []; // позиции церквей — оттуда звонят колокола
   const doors = []; // входные двери всех зданий — адреса для доставки подарков
   const addDoor = (x, z, rot, front) => {
     const nx = Math.sin(rot);
@@ -821,7 +829,7 @@ export function generateDistrict(seed) {
     // Крупное здание на весь квартал: особняк, многоэтажка или церковь
     if (types[index] === 'big') {
       const kind = rng();
-      let big, fw, fd, bigHouse = null;
+      let big, fw, fd, bigHouse = null, isChurch = false;
       if (kind < 0.4) {
         const h = createFachwerkHouse(rng, {
           width: 6.5 + rng() * 2,
@@ -847,6 +855,7 @@ export function generateDistrict(seed) {
       } else {
         const c = createChurch(rng);
         big = c.group;
+        isChurch = true;
         fw = c.footprintW;
         fd = c.footprintD;
       }
@@ -857,6 +866,7 @@ export function generateDistrict(seed) {
       big.position.set(bx + (rng() - 0.5) * 0.4, 0, bz + (rng() - 0.5) * 0.4);
       big.rotation.y = (quarter * Math.PI) / 2;
       group.add(big);
+      if (isChurch) churches.push({ x: big.position.x, z: big.position.z, h: big.userData.height * kb });
       addHouseSource(big.position.x, big.position.z, quarter * Math.PI / 2, fd * kb);
       addDoor(big.position.x, big.position.z, quarter * Math.PI / 2, (fd * kb) / 2);
       const odd = quarter % 2 === 1;
@@ -932,7 +942,7 @@ export function generateDistrict(seed) {
 
   const merged = mergeStatic(group);
   const ponds = merged.children.filter((o) => o.userData.isPond);
-  return { group: merged, colliders, ponds, sources, shops, snowmen, drifts, houses, doors };
+  return { group: merged, colliders, ponds, sources, shops, snowmen, drifts, houses, doors, churches };
 }
 
 export function disposeDistrict(group) {
