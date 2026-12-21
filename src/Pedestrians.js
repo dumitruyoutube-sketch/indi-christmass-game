@@ -52,7 +52,13 @@ const PARTS = [
 
 PARTS.push(
   { key: 'shovelWood', geo: () => boxAt(0.04, 0.95, 0.04, 0, 1.1 - 0.15, 0.32), pivot: [0, 1.1, 0.32], color: 'wood', show: (L) => L.shovel },
-  { key: 'shovelBlade', geo: () => merge([boxAt(0.3, 0.34, 0.03, 0, 1.1 - 0.78, 0.32), boxAt(0.06, 0.12, 0.05, 0, 1.1 - 0.56, 0.32)]), pivot: [0, 1.1, 0.32], color: 'metal', show: (L) => L.shovel }
+  { key: 'shovelBlade', geo: () => merge([boxAt(0.3, 0.34, 0.03, 0, 1.1 - 0.78, 0.32), boxAt(0.06, 0.12, 0.05, 0, 1.1 - 0.56, 0.32)]), pivot: [0, 1.1, 0.32], color: 'metal', show: (L) => L.shovel },
+  // Дед Мороз: борода с усами, пояс с пряжкой, меховая оторочка полы и мешок за спиной
+  { key: 'beard', geo: () => merge([boxAt(0.2, 0.2, 0.1, 0, 1.43, 0.09), boxAt(0.26, 0.05, 0.06, 0, 1.51, 0.12)]), color: 'white', show: (L) => L.claus },
+  { key: 'belt', geo: () => boxAt(0.5, 0.08, 0.3, 0, 0.88, 0), color: 'dark', show: (L) => L.claus },
+  { key: 'buckle', geo: () => boxAt(0.1, 0.09, 0.03, 0, 0.88, 0.16), color: 'gold', show: (L) => L.claus },
+  { key: 'trim', geo: () => merge([boxAt(0.54, 0.06, 0.32, 0, 0.39, 0), boxAt(0.05, 0.5, 0.31, 0, 1.0, 0)]), color: 'white', show: (L) => L.claus },
+  { key: 'sack', geo: () => merge([boxAt(0.36, 0.42, 0.22, 0, 1.0, -0.26), boxAt(0.2, 0.1, 0.14, 0, 1.26, -0.26)]), color: 'wood', show: (L) => L.claus }
 );
 
 const colorOf = { torso: 'coat', scarf: 'scarf', head: 'skin' };
@@ -108,7 +114,7 @@ export class Pedestrians {
   spawn(index, shoveler = false) {
     const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
     const p = {
-      colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9 },
+      colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, dark: 0x2a1c14, gold: 0xe3b83a },
       look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75, shovel: false },
       digT: 0, digCool: 6 + Math.random() * 20, lift: 0, snowH: 0, sinkInto: 0, depth: 0, depthT: Math.random() * 0.3, lastSgn: 1,
       from, to: null, prev: null, cross: false, t: 0, len: 1,
@@ -375,7 +381,7 @@ export class Pedestrians {
 // colors: {coat, scarf, hat, hair, pants, skin}; look: {hat: beanie|santa|top|fur|none, coatLong, scarf};
 // stride — размах шага в радианах (0 — стоит)
 export function createPedestrian(colors = {}, stride = 0.5, look = {}) {
-  const c = { coat: COATS[0], scarf: ACCENT[0], hat: HATS[0], hatDark: 0x222222, hair: HAIR[0], pants: PANTS[0], skin: SKIN[0], white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, ...colors };
+  const c = { coat: COATS[0], scarf: ACCENT[0], hat: HATS[0], hatDark: 0x222222, hair: HAIR[0], pants: PANTS[0], skin: SKIN[0], white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, dark: 0x2a1c14, gold: 0xe3b83a, ...colors };
   const L = { hat: 'beanie', coatLong: false, scarf: true, ...look };
   const group = new THREE.Group();
   for (const part of PARTS) {

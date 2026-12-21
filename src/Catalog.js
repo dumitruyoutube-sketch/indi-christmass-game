@@ -385,6 +385,19 @@ export const ENTRIES = [
     create: (v) => finish(createPedestrian({ coat: hex(v.coat), hat: hex(v.hat), pants: hex(v.pants), skin: hex(v.skin) }, 0.2, { hat: 'fur', coatLong: false, scarf: false, shovel: true, dig: v.dig }), v),
   },
   {
+    cat: 'people',
+    name: 'Дед Мороз',
+    desc: 'Пешеход-Дед Мороз: длинная красная шуба с меховой оторочкой, колпак, борода с усами, пояс с пряжкой и мешок подарков за спиной.',
+    params: [
+      color('coat', 'Шуба', '#c62828'),
+      color('pants', 'Штаны', '#8e1b1b'),
+      color('skin', 'Кожа', '#f1c8a5'),
+      range('stride', 'Шаг', 0, 0.8, 0.05, 0.4),
+      range('scale', 'Рост', 0.6, 1.6, 0.05, 1.1),
+    ],
+    create: (v) => finish(createPedestrian({ coat: hex(v.coat), pants: hex(v.pants), skin: hex(v.skin), santa: hex(v.coat) }, v.stride, { hat: 'santa', coatLong: true, scarf: false, claus: true }), v),
+  },
+  {
     cat: 'nature',
     name: 'Подарки',
     desc: 'Коробки с лентами и бантами; лежат под ёлками.',
