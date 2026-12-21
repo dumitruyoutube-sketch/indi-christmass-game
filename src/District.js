@@ -146,77 +146,253 @@ export function createTree(rng, scale, lit, opts = {}) {
   return group;
 }
 
-// ---------- Церковь с колокольней (крупное здание) ----------
+// ---------- Церковь в духе нью-йоркской неоготики (крупное здание) ----------
+// Коричневато-серый камень, стрельчатые окна и портал, розетка, контрфорсы, карнизы со снегом,
+// колокольня с часами, зубчатым парапетом, пинаклями и восьмигранным шпилем. Фасад смотрит в +Z.
+
+// Геометрия одного цвета склеивается в один меш (мало draw calls)
+class StoneParts {
+  constructor() {
+    this.buckets = new Map();
+  }
+
+  add(geo, color, x = 0, y = 0, z = 0, ry = 0) {
+    if (ry) geo.rotateY(ry);
+    geo.translate(x, y, z);
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    g.deleteAttribute('uv');
+    if (!this.buckets.has(color)) this.buckets.set(color, []);
+    this.buckets.get(color).push(g);
+  }
+
+  box(w, h, d, x, y, z, color, ry = 0) {
+    this.add(new THREE.BoxGeometry(w, h, d), color, x, y, z, ry);
+  }
+
+  build(group) {
+    for (const [color, list] of this.buckets) {
+      const m = new THREE.Mesh(mergeGeometries(list), toon(color));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      group.add(m);
+      list.forEach((g) => g.dispose());
+    }
+  }
+}
+
+// Стрельчатая (равносторонняя) арка: ширина w, полная высота h, толщина depth вдоль +Z
+function archGeometry(w, h, depth) {
+  const hs = Math.max(0.05, h - w * Math.sin(Math.PI / 3)); // высота пят арки
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, 0);
+  s.lineTo(w / 2, 0);
+  s.lineTo(w / 2, hs);
+  for (let i = 1; i <= 6; i++) {
+    const a = (i / 6) * (Math.PI / 3);
+    s.lineTo(-w / 2 + w * Math.cos(a), hs + w * Math.sin(a));
+  }
+  for (let i = 1; i <= 6; i++) {
+    const a = (2 * Math.PI) / 3 + (i / 6) * (Math.PI / 3);
+    s.lineTo(w / 2 + w * Math.cos(a), hs + w * Math.sin(a));
+  }
+  s.closePath();
+  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false });
+}
+
 export function createChurch(rng, opts = {}) {
   const pivot = new THREE.Group();
   const g = new THREE.Group();
   const w = 6, d = 8, h = 5;
-  const tw = 3.2, th = 10;
-  const wall0 = rng() < 0.5 ? 0xd9cfc1 : 0xc9b79c;
-  const wall = toon(opts.wallColor ?? wall0);
+  const tw = 3.2, th = 10.5;
+  const wallColor = opts.wallColor ?? (rng() < 0.5 ? 0xb8a58f : 0x9c8d7e); // песчаник / коричневый камень
+  const STONE_LIGHT = 0xe6dfd2; // обработка проёмов, карнизы
+  const STONE_BASE = 0x6c6157; // цоколь
+  const DARK = 0x2b2420; // створки, переплёты
+  const snowColor = 0xffffff;
+  const wall = toon(wallColor);
   const roofMat = toon(opts.roofColor ?? 0x3e4a63);
-  const snowMat = toon(0xffffff);
-
-  const nave = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall));
-  nave.position.y = h / 2;
-  const roof = shadowed(new THREE.Mesh(gableGeometry(w + 0.7, d + 0.7, 2.6), roofMat));
-  roof.position.y = h;
-  const roofSnow = shadowed(new THREE.Mesh(gableGeometry(w + 0.7, d + 0.84, 2.6), snowMat), true, false);
-  roofSnow.position.y = h + 0.14;
+  const snowMat = toon(snowColor);
+  const T = 0.06;
 
   const tz = d / 2 + tw / 2 - 0.4; // колокольня выступает перед фасадом
+  const front = tz + tw / 2;
+  const stepsD = 0.6;
+  const extFront = front + stepsD;
+
+  // Основные объёмы: неф и колокольня на цоколе
+  const nave = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall));
+  nave.position.y = h / 2;
   const tower = shadowed(new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw), wall));
   tower.position.set(0, th / 2, tz);
-  const makeCone = () => {
-    const c = new THREE.ConeGeometry(tw * 0.78, 3.6, 4);
-    c.rotateY(Math.PI / 4);
-    return c;
-  };
-  const spire = shadowed(new THREE.Mesh(makeCone(), roofMat));
-  spire.position.set(0, th + 1.8, tz);
-  const spireSnow = shadowed(new THREE.Mesh(makeCone(), snowMat), true, false);
-  spireSnow.position.set(0, th + 1.92, tz);
-  spireSnow.scale.set(0.96, 1, 0.96);
-  g.add(nave, roof, roofSnow, tower, spire, spireSnow);
+  const roof = shadowed(new THREE.Mesh(gableGeometry(w + 0.7, d + 0.7, 2.8), roofMat));
+  roof.position.y = h;
+  const roofSnow = shadowed(new THREE.Mesh(gableGeometry(w + 0.7, d + 0.84, 2.8), snowMat), true, false);
+  roofSnow.position.y = h + 0.14;
+  g.add(nave, tower, roof, roofSnow);
 
-  // Крест
-  const cross = new THREE.Group();
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.12), starMaterial);
-  arm.position.y = 0.2;
-  cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), starMaterial), arm);
-  cross.position.set(0, th + 3.9, tz);
-  g.add(cross);
+  const stone = new StoneParts();
+  const glow = new Details(); // светящиеся окна (ночью горят)
 
-  // Светящиеся окна, дверь, часы
-  const det = new Details();
-  const T = 0.06;
-  for (let k = 0; k < 3; k++) {
-    const z = -2.4 + k * 2.4;
-    det.box(T, 2.3, 0.8, w / 2 + T / 2, 2.8, z, 0xffc857);
-    det.box(T, 2.3, 0.8, -w / 2 - T / 2, 2.8, z, 0xffc857);
+  // Цоколь и карнизы
+  stone.box(w + 0.25, 0.7, d + 0.25, 0, 0.35, 0, STONE_BASE);
+  stone.box(tw + 0.25, 0.7, tw + 0.25, 0, 0.35, tz, STONE_BASE);
+  stone.box(w + 0.35, 0.22, d + 0.35, 0, h - 0.05, 0, STONE_LIGHT); // карниз нефа
+  stone.box(w + 0.38, 0.07, d + 0.38, 0, h + 0.1, 0, snowColor); // снег на карнизе
+  // Пояса колокольни и снег на них
+  for (const y of [4.3, 7.0, th - 2.2]) {
+    stone.box(tw + 0.22, 0.16, tw + 0.22, 0, y, tz, STONE_LIGHT);
+    stone.box(tw + 0.24, 0.05, tw + 0.24, 0, y + 0.1, tz, snowColor);
   }
-  const front = tz + tw / 2;
-  det.box(1.4, 2.4, T, 0, 1.2, front + T / 2, 0x4b2e1e); // дверь
-  det.box(0.9, 1.7, T, 0, 5.2, front + T / 2, 0xffc857); // окно над дверью
-  det.box(1, 1, T, 0, th - 1.6, front + T / 2, 0xfff2b0); // часы
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([sx, sz]) => {
-    det.box(sx ? T : 1, 1.2, sz ? T : 1, sx * (tw / 2 + T / 2), th - 0.1, tz + sz * (tw / 2 + T / 2), 0x1c2540);
-  });
-  const detMesh = det.build();
-  if (detMesh) g.add(detMesh);
-  addGarland(g, tw - 0.4, 2.9, front + 0.1);
+
+  // Рустовка углов колокольни (чередующиеся блоки)
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k < 15; k++) {
+      const y = 0.9 + k * 0.62;
+      const long = k % 2 === 0;
+      stone.box(long ? 0.42 : 0.26, 0.3, 0.1, sx * (tw / 2 - (long ? 0.21 : 0.13)), y, front + 0.03, STONE_LIGHT);
+      stone.box(0.1, 0.3, long ? 0.26 : 0.42, sx * (tw / 2 + 0.03), y, front - (long ? 0.13 : 0.21), STONE_LIGHT);
+    }
+  }
+
+  // Контрфорсы вдоль нефа с наклонным навершием; между ними — стрельчатые окна
+  const bayZ = [-3.6, -1.2, 1.2, 3.6];
+  for (const sx of [-1, 1]) {
+    for (const z of bayZ) {
+      stone.box(0.5, h - 0.7, 0.55, sx * (w / 2 + 0.22), (h - 0.7) / 2 + 0.7 - 0.0, z, wallColor);
+      stone.box(0.56, 0.12, 0.62, sx * (w / 2 + 0.22), h - 0.9, z, STONE_LIGHT);
+      stone.box(0.4, 0.08, 0.46, sx * (w / 2 + 0.22), h - 0.82, z, snowColor);
+      stone.box(0.64, 0.3, 0.7, sx * (w / 2 + 0.26), 0.95, z, STONE_BASE);
+    }
+    for (const z of [-2.4, 0, 2.4]) {
+      const face = sx * (w / 2);
+      const ry = sx * (Math.PI / 2);
+      stone.add(archGeometry(1.0, 2.6, 0.12), STONE_LIGHT, face, 1.55, z, ry); // наличник
+      glow.geos.push(posColored(archGeometry(0.72, 2.3, 0.14), 0xffc857, face, 1.7, z, ry));
+      stone.box(0.22, 1.7, 0.05, face + sx * 0.08, 2.3, z, DARK); // средник
+      stone.box(0.22, 0.06, 0.8, face + sx * 0.08, 2.4, z, DARK); // импост
+      stone.box(0.3, 0.1, 1.2, face + sx * 0.1, 1.5, z, STONE_LIGHT); // подоконник
+    }
+  }
+  // Портал колокольни: три ступенчатые арки, створки и стрельчатое окно-люнет
+  const zf = front;
+  stone.add(archGeometry(2.4, 3.7, 0.12), STONE_LIGHT, 0, 0.1, zf);
+  stone.add(archGeometry(2.05, 3.35, 0.16), 0x8f8476, 0, 0.1, zf);
+  stone.add(archGeometry(1.7, 3.0, 0.2), STONE_LIGHT, 0, 0.1, zf);
+  stone.add(archGeometry(1.45, 2.78, 0.24), 0x4b2e1e, 0, 0.1, zf);
+  stone.box(0.05, 2.0, 0.28, 0, 1.1, zf + 0.0, DARK); // стык створок
+  for (const sx of [-1, 1]) {
+    stone.box(0.08, 0.28, 0.06, sx * 0.14, 1.1, zf + 0.27, 0xe3b83a); // ручки
+    for (let k = 0; k < 3; k++) stone.box(1.3 / 2, 0.06, 0.04, sx * 0.4, 0.55 + k * 0.7, zf + 0.26, DARK);
+  }
+  // Ступени крыльца
+  for (let i = 0; i < 3; i++) {
+    const sd = stepsD - i * 0.18; // верхние ступени уже и ближе к двери
+    stone.box(2.9 - i * 0.2, 0.16 * (3 - i) / 1.5, sd, 0, (0.16 * (3 - i)) / 3, front + sd / 2 - 0.02, STONE_BASE);
+  }
+  stone.box(2.7, 0.05, 0.3, 0, 0.18, front + 0.2, snowColor);
+  for (const sx of [-1, 1]) stone.box(0.12, 0.55, stepsD + 0.1, sx * 1.45, 0.3, front + stepsD / 2, STONE_LIGHT); // парапеты лестницы
+
+  // Розетка над порталом: кольцо, светящийся круг, переплёт
+  const roseY = 5.45;
+  stone.add(new THREE.CylinderGeometry(0.98, 0.98, 0.12, 16).rotateX(Math.PI / 2), STONE_LIGHT, 0, roseY, zf + 0.04);
+  glow.geos.push(posColored(new THREE.CylinderGeometry(0.8, 0.8, 0.14, 16).rotateX(Math.PI / 2), 0xffc857, 0, roseY, zf + 0.05, 0));
+  for (let k = 0; k < 4; k++) {
+    const bar = new THREE.BoxGeometry(1.6, 0.06, 0.06);
+    bar.rotateZ((k * Math.PI) / 4);
+    stone.add(bar, DARK, 0, roseY, zf + 0.13);
+  }
+  stone.add(new THREE.TorusGeometry(0.42, 0.03, 4, 12), DARK, 0, roseY, zf + 0.13);
+
+  // Часы
+  const clockY = th - 3.5;
+  stone.add(new THREE.CylinderGeometry(0.58, 0.58, 0.1, 14).rotateX(Math.PI / 2), STONE_LIGHT, 0, clockY, zf + 0.03);
+  glow.geos.push(posColored(new THREE.CylinderGeometry(0.46, 0.46, 0.12, 14).rotateX(Math.PI / 2), 0xfff2b0, 0, clockY, zf + 0.04, 0));
+  stone.box(0.05, 0.34, 0.04, 0, clockY + 0.1, zf + 0.12, DARK);
+  stone.box(0.24, 0.05, 0.04, 0.1, clockY, zf + 0.12, DARK);
+
+  // Ярус колокола: стрельчатые жалюзийные проёмы на четырёх гранях
+  const faces = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+  for (const [fx, fz] of faces) {
+    const px = fx * (tw / 2);
+    const pz = tz + fz * (tw / 2);
+    const ry = fx ? fx * (Math.PI / 2) : fz > 0 ? 0 : Math.PI;
+    stone.add(archGeometry(1.05, 2.0, 0.12), STONE_LIGHT, px, th - 2.0, pz, ry);
+    stone.add(archGeometry(0.78, 1.75, 0.16), DARK, px, th - 1.97, pz, ry);
+    for (let k = 0; k < 4; k++) stone.box(fz ? 0.8 : 0.08, 0.05, fz ? 0.08 : 0.8, px + fx * 0.1, th - 1.7 + k * 0.28, pz + fz * 0.1, STONE_LIGHT);
+  }
+
+  // Зубчатый парапет, пинакли и восьмигранный шпиль с крестом
+  const pTop = th;
+  stone.box(tw + 0.3, 0.12, tw + 0.3, 0, pTop + 0.06, tz, STONE_LIGHT);
+  for (let i = 0; i < 6; i++) {
+    const p = -tw / 2 + 0.2 + (i * (tw - 0.4)) / 5;
+    for (const e of [-1, 1]) {
+      stone.box(0.3, 0.38, 0.22, p, pTop + 0.32, tz + e * (tw / 2 + 0.04), wallColor);
+      stone.box(0.22, 0.38, 0.3, e * (tw / 2 + 0.04), pTop + 0.32, tz + p, wallColor);
+    }
+  }
+  stone.box(tw + 0.1, 0.05, tw + 0.1, 0, pTop + 0.15, tz, snowColor);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const px = sx * (tw / 2 + 0.02);
+      const pz = tz + sz * (tw / 2 + 0.02);
+      stone.box(0.38, 0.9, 0.38, px, pTop + 0.45, pz, wallColor);
+      stone.add(new THREE.ConeGeometry(0.28, 0.65, 4).rotateY(Math.PI / 4), STONE_LIGHT, px, pTop + 1.22, pz);
+      stone.add(new THREE.ConeGeometry(0.2, 0.3, 4).rotateY(Math.PI / 4), snowColor, px, pTop + 1.4, pz);
+    }
+  }
+  const spireH = 5.2;
+  const spire = shadowed(new THREE.Mesh(new THREE.ConeGeometry(1.2, spireH, 8), roofMat));
+  spire.position.set(0, pTop + 0.2 + spireH / 2, tz);
+  const spireSnow = shadowed(new THREE.Mesh(new THREE.ConeGeometry(1.2, spireH, 8), snowMat), true, false);
+  spireSnow.position.set(0, pTop + 0.2 + spireH / 2 + 0.1, tz);
+  spireSnow.scale.set(0.95, 1, 0.95);
+  g.add(spire, spireSnow);
+  // Крест на шпиле
+  const crossY = pTop + 0.2 + spireH + 0.45;
+  stone.box(0.12, 1.0, 0.12, 0, crossY, tz, 0xe3b83a);
+  stone.box(0.5, 0.12, 0.12, 0, crossY + 0.2, tz, 0xe3b83a);
+
+  // Конёк крыши нефа и сливы в торце
+  stone.box(0.18, 0.14, d + 0.9, 0, h + 2.85, 0, STONE_LIGHT);
+  stone.box(0.22, 0.05, d + 0.92, 0, h + 2.95, 0, snowColor);
+
+  // Окно над крыльцом нефа: торцевое стрельчатое окно на задней стене
+  stone.add(archGeometry(1.6, 3.4, 0.12), STONE_LIGHT, 0, 1.2, -d / 2, Math.PI);
+  glow.geos.push(posColored(archGeometry(1.25, 3.05, 0.14), 0xffc857, 0, 1.3, -d / 2, Math.PI));
+
+  stone.build(g);
+  const glowMesh = glow.build();
+  if (glowMesh) g.add(glowMesh);
+
+  addGarland(g, tw - 0.5, 4.1, front + 0.1);
   for (const s of [-1, 1]) {
     const lamp = createStreetLamp({ mountType: 'wall' });
-    lamp.position.set(s * 1.2, 2.3, front - 0.02); // по бокам двери, фасад смотрит в +Z
+    lamp.position.set(s * 1.55, 2.3, front - 0.02); // по бокам портала
     g.add(lamp);
   }
 
   // Центрируем по оси Z: тогда поворот и коллайдер считаются как у обычных домов
-  const depthTotal = d / 2 + (tz + tw / 2 - d / 2) + d / 2; // от -d/2 до front
-  g.position.z = -(front - d / 2) / 2;
+  g.position.z = -(extFront - d / 2) / 2;
   pivot.add(g);
-  pivot.userData.height = th + 5;
-  return { group: pivot, footprintW: w + 0.7, footprintD: depthTotal - d / 2 + d / 2 + 0.2 };
+  pivot.userData.height = pTop + 0.2 + spireH + 1.1;
+  return { group: pivot, footprintW: w + 1.0, footprintD: d / 2 + extFront + 0.2 };
+}
+
+// Геометрия с цветом по вершинам для светящегося материала окон (Details)
+function posColored(geo, color, x, y, z, ry) {
+  if (ry) geo.rotateY(ry);
+  geo.translate(x, y, z);
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const c = new THREE.Color(color);
+  const n = g.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.setAttribute('phase', new THREE.BufferAttribute(new Float32Array(n), 1));
+  g.deleteAttribute('uv');
+  return g;
 }
 
 // ---------- Снеговик ----------
