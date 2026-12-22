@@ -4,7 +4,7 @@ import { NpcSync } from './NpcSync.js';
 
 // Мультиплеер: подключение к комнате, отправка своего состояния и другие игроки.
 // Общие для всех: район, время суток, погода (их задаёт хозяин комнаты), сами игроки и NPC (NpcSync).
-// Снег и задания у каждого свои.
+// Сугробы и задания у каждого свои.
 const SEND_EVERY = 1 / 15;
 const RETRIES = 5;
 
@@ -158,6 +158,8 @@ export class Multiplayer {
     else if (m.t === 'npc') this.npc.receive(m);
     else if (m.t === 'sim') this.setSim(m.id);
     else if (m.t === 'hit') this.npc.hit(m);
+    else if (m.t === 'snow') g.snowmen.smashRemote(m.i, m.a, m.b);
+    else if (m.t === 'gift') g.santa.giveGift(m.i, m.id === this.id);
     else if (!r) return;
     else if (m.t === 's') r.push(m.s);
     else if (m.t === 'look') r.avatar.setLook(m.look);

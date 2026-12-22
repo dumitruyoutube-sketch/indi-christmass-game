@@ -88,6 +88,7 @@ export const onFootMethods = {
       { x: pl.mesh.position.x, z: pl.mesh.position.z, speed: Math.hypot(pl.vF, pl.vL) },
       ...cars.map((c) => ({ x: c.x, z: c.z, speed: Math.hypot(c.vx, c.vz) })),
     ];
+    this.snowmen.players = this.traffic.players.concat(people);
     const circles = people.map((p) => ({ x: p.x, z: p.z, r: 0.5 }));
     for (const c of cars) {
       if (Math.hypot(c.vx, c.vz) > 1.2) continue;

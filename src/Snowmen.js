@@ -18,6 +18,9 @@ const BALLS = [[0.7, 0.7, 2], [0.5, 1.75, 3.5], [0.36, 2.55, 5]];
 export class Snowmen {
   constructor(scene, spots, createSnowman) {
     this.scene = scene;
+    this.remote = false; // true — когда вырасти заново, решает другой игрок комнаты (NpcSync)
+    this.outbox = []; // сбитые нами {i, a, b} — остальным игрокам
+    this.players = []; // все игроки {x, z}: не вырастаем у них под ногами
     this.events = []; // удары {x, z, strength} для эффектов и звука
     this.items = [];
     this.group = new THREE.Group();
@@ -91,7 +94,9 @@ export class Snowmen {
           const dist = Math.hypot(dx, dz);
           if (dist >= BODY_R + R) continue;
           if (speed > (player.onFoot ? 4 : SMASH_SPEED)) {
-            this.smash(it, vx, vz, speed);
+            const [a, b] = [Math.round(vx * 100) / 100, Math.round(vz * 100) / 100]; // как придёт по сети
+            this.smash(it, a, b, speed);
+            this.outbox.push({ i: this.items.indexOf(it), a, b });
             player.vF *= 0.9;
             player.vL *= 0.9;
           } else {
@@ -112,27 +117,57 @@ export class Snowmen {
       } else {
         this.updatePieces(it, dt, circles, vx, vz, player, colliders);
         it.timer += dt;
-        if (it.timer > RESPAWN_AFTER) {
-          const dx = it.spot.x - player.mesh.position.x;
-          const dz = it.spot.z - player.mesh.position.z;
-          if (dx * dx + dz * dz > 9) this.respawn(it); // не вырастаем на машине
+        if (it.timer > RESPAWN_AFTER && !this.remote) {
+          if (this.players.every((q) => Math.hypot(it.spot.x - q.x, it.spot.z - q.z) > 3)) this.respawn(it); // не вырастаем на машине
         }
       }
     }
   }
 
-  smash(it, vx, vz, speed) {
+  // Снеговика сбил другой игрок
+  smashRemote(i, vx, vz) {
+    const it = this.items[i];
+    if (it && it.state === 'standing') this.smash(it, vx, vz, Math.hypot(vx, vz), true);
+  }
+
+  // Снимок для сети: сбитые снеговики и давно ли (×10 с)
+  pack() {
+    const w = [];
+    this.items.forEach((it, i) => { if (it.state !== 'standing') w.push(i, Math.min(9999, Math.round(it.timer * 10))); });
+    return w;
+  }
+
+  unpack(w) {
+    const down = new Map();
+    for (let i = 0; i < w.length; i += 2) down.set(w[i], w[i + 1] / 10);
+    this.items.forEach((it, i) => {
+      if (it.state === 'standing' && down.has(i)) {
+        // Сбили до нашего входа: просто нет на месте
+        it.state = 'smashed';
+        it.timer = down.get(i);
+        it.body.visible = false;
+      } else if (it.state !== 'standing' && !down.has(i) && it.timer > 2) this.respawn(it); // 2 с — пока о нашем ударе узнает ведущий
+    });
+  }
+
+  smash(it, vx, vz, speed, remote = false) {
     it.state = 'smashed';
     it.timer = 0;
     it.body.visible = false;
     const { x, z } = it.spot;
-    this.events.push({ x, z, strength: speed });
-    const jitter = () => (Math.random() - 0.5) * 3;
+    this.events.push({ x, z, strength: speed, remote });
+    // Разлёт зависит только от удара — у всех игроков куски летят одинаково
+    let seed = Math.round(vx * 10) * 73 + Math.round(vz * 10) * 179 + Math.round(x * 7 + z * 13);
+    const rnd = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return Math.abs(seed) / 233280;
+    };
+    const jitter = () => (rnd() - 0.5) * 3;
     it.pieces.forEach((p, i) => {
       const y = i < 3 ? BALLS[i][1] : i === 3 ? 3.0 : 2.55;
       p.pos.set(x, y, z);
       const up = i < 3 ? BALLS[i][2] : i === 3 ? 6 : 5;
-      p.vel.set(vx * 0.95 + jitter(), up + Math.random() * 2, vz * 0.95 + jitter());
+      p.vel.set(vx * 0.95 + jitter(), up + rnd() * 2, vz * 0.95 + jitter());
       p.mesh.visible = true;
       p.mesh.scale.setScalar(1);
       p.mesh.position.copy(p.pos);

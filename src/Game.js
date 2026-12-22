@@ -291,6 +291,7 @@ export class Game {
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.car);
     this.collideRemoteCars();
+    this.snowmen.remote = this.net.npc.remote;
     this.snowmen.update(dt, this.player, this.district.colliders);
     this.santa.update(dt, this.player.mesh.position);
     this.bells.update(dt, this.player.mesh.position);

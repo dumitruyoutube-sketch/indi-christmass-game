@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Общие NPC в комнате. Машины и пешеходов считает один игрок — ведущий (его назначает сервер),
+// Общие NPC в комнате: машины, пешеходы, Санта с подарками, снеговики. Их считает один игрок — ведущий (его назначает сервер),
 // остальные получают снимки ~10 раз в секунду и рисуют их плавно. Удары своей машины о NPC
 // гость отправляет ведущему. Если ведущий вышел или свернул вкладку, счёт подхватывает другой.
 const SEND_EVERY = 0.1; // с
@@ -22,14 +22,15 @@ export class NpcSync {
 
   setRemote(on) {
     if (this.remote === on) return;
-    const { traffic, pedestrians } = this.game;
-    this.remote = traffic.remote = pedestrians.remote = on;
+    const { traffic, pedestrians, santa } = this.game;
+    this.remote = traffic.remote = pedestrians.remote = santa.remote = on;
     this.buffer.length = 0;
     traffic.outbox.length = pedestrians.outbox.length = 0;
     if (!on) {
       // Перехватываем управление: продолжаем с тех мест, где NPC сейчас видны
       traffic.adopt();
       pedestrians.adopt();
+      santa.adopt();
     }
   }
 
@@ -39,12 +40,14 @@ export class NpcSync {
     for (const car of traffic.cars) c.push(i100(car.mesh.position.x), i100(car.mesh.position.z), i100(wrap(car.heading)), i100(car.speed));
     const p = [];
     for (const pe of pedestrians.people) p.push(...pedestrians.pack(pe));
-    return { t: 'npc', c, p };
+    return { t: 'npc', c, p, z: { ...this.game.santa.pack(), w: this.game.snowmen.pack() } };
   }
 
   receive(m) {
     if (!this.remote) return;
-    const { pedestrians } = this.game;
+    const { pedestrians, santa, snowmen } = this.game;
+    santa.unpack(m.z);
+    snowmen.unpack(m.z.w);
     const people = pedestrians.people.slice(0, Math.floor(m.p.length / PED));
     const pos = people.map((pe, i) => pedestrians.unpack(pe, m.p, i * PED));
     // Снимки уходят ровно раз в SEND_EVERY, а приходят с разбросом: держим ровный шаг, медленно подстраиваясь
@@ -95,7 +98,10 @@ export class NpcSync {
 
   // После обновления NPC: ведущий шлёт снимок, гость — свои удары
   after(dt, net) {
-    const { traffic, pedestrians } = this.game;
+    const { traffic, pedestrians, snowmen } = this.game;
+    // Сбитый снеговик разлетается у всех сразу, без посредника
+    if (net.online) for (const h of snowmen.outbox) net.send({ t: 'snow', ...h });
+    snowmen.outbox.length = 0;
     if (this.remote) {
       for (const h of traffic.outbox) net.send({ t: 'hit', k: 'car', ...h });
       for (const h of pedestrians.outbox) net.send({ t: 'hit', k: 'ped', ...h, b: 0 });

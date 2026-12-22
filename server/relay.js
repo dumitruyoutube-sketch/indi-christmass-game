@@ -46,9 +46,18 @@ function cleanState(s) {
 }
 
 // Плоский массив целых: ровно по size чисел на каждого NPC
-function cleanInts(a, size, max) {
+function cleanInts(a, size, max, limit = 20000) {
   if (!Array.isArray(a) || a.length % size || a.length > size * max) return null;
-  return a.every((v) => Number.isInteger(v) && Math.abs(v) <= 20000) ? a : null;
+  return a.every((v) => Number.isInteger(v) && Math.abs(v) <= limit) ? a : null;
+}
+
+// Санта (s), его подарки (g) и сбитые снеговики (w)
+function cleanExtra(z) {
+  const o = z && typeof z === 'object' ? z : {};
+  const s = cleanInts(o.s, 4, 1);
+  const g = cleanInts(o.g, 6, 40, 1e9);
+  const w = cleanInts(o.w, 2, 100);
+  return s && g && w ? { s, g, w } : null;
 }
 
 export function attachRelay(httpServer) {
@@ -74,7 +83,7 @@ export function attachRelay(httpServer) {
     let room = rooms.get(code);
     if (!room) {
       if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', text: 'Сервер переполнен' }); return null; }
-      room = { code, world: cleanWorld(m.world, { seed: 1, night: 0, snow: 0.3, wind: 0.15, preset: 1 }), host: 0, sim: 0, npc: null, npcAt: 0, players: new Map() };
+      room = { code, world: cleanWorld(m.world, { seed: 1, night: 0, snow: 0.3, wind: 0.15, preset: 1 }), host: 0, sim: 0, npc: null, npcAt: 0, taken: new Set(), players: new Map() };
       rooms.set(code, room);
     }
     if (room.players.size >= MAX_PLAYERS) { send(ws, { t: 'error', text: 'В комнате нет мест' }); return null; }
@@ -134,13 +143,21 @@ export function attachRelay(httpServer) {
       } else if (m.t === 'npc' && room.sim === me.id) {
         const c = cleanInts(m.c, 4, 20);
         const p = cleanInts(m.p, 7, 40);
-        if (!c || !p) return;
+        const z = cleanExtra(m.z);
+        if (!c || !p || !z) return;
         room.npcAt = Date.now();
-        room.npc = { t: 'npc', c, p };
+        room.npc = { t: 'npc', c, p, z };
         cast(room, room.npc, me.id);
       } else if (m.t === 'hit' && (m.k === 'car' || m.k === 'ped') && Number.isInteger(m.i)) {
         const sim = room.players.get(room.sim);
         if (sim && sim !== me) send(sim.ws, { t: 'hit', k: m.k, i: m.i, a: num(m.a, -15, 15), b: num(m.b, -15, 15) });
+      } else if (m.t === 'snow' && Number.isInteger(m.i)) {
+        cast(room, { t: 'snow', i: m.i, a: r2(num(m.a, -15, 15)), b: r2(num(m.b, -15, 15)) }, me.id);
+      } else if (m.t === 'gift' && Number.isInteger(m.i) && !room.taken.has(m.i)) {
+        // Подарок получает первый попросивший
+        room.taken.add(m.i);
+        if (room.taken.size > 300) room.taken.delete(room.taken.values().next().value);
+        cast(room, { t: 'gift', i: m.i, id: me.id });
       } else if (m.t === 'busy') {
         me.busy = !!m.v;
         pickSim(room);

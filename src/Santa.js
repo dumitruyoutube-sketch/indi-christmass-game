@@ -176,6 +176,8 @@ export class Santa {
     this.tnext = 0;
 
     this.gifts = []; // падающие и лежащие подарки
+    this.remote = false; // true — Санту ведёт другой игрок комнаты (NpcSync)
+    this.taken = new Set(); // номера уже подобранных подарков: запоздалый снимок не должен их вернуть
     this.giftGeo = new THREE.BoxGeometry(0.5, 0.4, 0.5);
     this.giftMats = [0x2b8a3e, 0x1971c2, 0xfcc419, 0xd62839, 0x8a4fc9].map((c) => toon(c));
     this.ribbon = toon(0xffffff);
@@ -192,18 +194,80 @@ export class Santa {
 
   // Запуск нового пролёта: случайное направление через район со смещением от центра
   launch(center) {
+    if (this.game.net.online) center = { x: 0, z: 0 }; // в комнате — над центром района, а не над одним игроком
     const a = Math.random() * Math.PI * 2;
     const off = (Math.random() - 0.5) * 60;
     const dx = Math.cos(a);
     const dz = Math.sin(a);
-    this.start = new THREE.Vector3(center.x - dx * RANGE - dz * off, 0, center.z - dz * RANGE + dx * off);
-    this.dir.set(dx, 0, dz);
+    this.fly(center.x - dx * RANGE - dz * off, center.z - dz * RANGE + dx * off, a, 0);
+  }
+
+  fly(x, z, angle, s) {
+    this.start = new THREE.Vector3(x, 0, z);
+    this.angle = angle;
+    this.dir.set(Math.cos(angle), 0, Math.sin(angle));
     this.len = RANGE * 2;
-    this.s = 0;
+    this.s = s;
     this.active = true;
     this.group.visible = true;
     this.giftTimer = 1.5;
     this.game.missions && this.game.missions.toast('🎅 Санта летит над районом!');
+  }
+
+  // Снимок для сети: пролёт [x, z, угол, путь] (пусто — не летит) и подарки по 6 чисел
+  pack() {
+    const s = this.active ? [this.start.x * 10, this.start.z * 10, this.angle * 1000, this.s * 10].map(Math.round) : [];
+    const g = [];
+    for (const f of this.gifts) {
+      if (g.length < 6 * 40) g.push(f.id, ...[f.x * 100, f.z * 100, f.y0 * 100, f.look, f.age * 10].map(Math.round));
+    }
+    return { s, g };
+  }
+
+  unpack({ s, g }) {
+    if (!s.length) {
+      this.active = false;
+      this.group.visible = false;
+    } else {
+      const [x, z, a, way] = [s[0] / 10, s[1] / 10, s[2] / 1000, s[3] / 10];
+      const same = this.active && Math.hypot(this.start.x - x, this.start.z - z) < 1;
+      if (!same && way < RANGE * 2 - 10) this.fly(x, z, a, way);
+      else if (same) this.s += (way - this.s) * (Math.abs(way - this.s) > 15 ? 1 : 0.1);
+    }
+    const seen = new Set();
+    for (let i = 0; i < g.length; i += 6) {
+      const id = g[i];
+      seen.add(id);
+      if (this.taken.has(id) || this.gifts.some((f) => f.id === id)) continue;
+      this.addGift({ id, x: g[i + 1] / 100, z: g[i + 2] / 100, y0: g[i + 3] / 100, look: g[i + 4], age: g[i + 5] / 10 });
+    }
+    for (let i = this.gifts.length - 1; i >= 0; i--) if (!seen.has(this.gifts[i].id)) this.removeGift(i);
+  }
+
+  // Ведущий сменился: летим дальше сами
+  adopt() {
+    this.timer = 10 + Math.random() * 30;
+    this.giftTimer = 1;
+  }
+
+  // Подарок достался игроку (в комнате это решает сервер: кто первый)
+  giveGift(id, mine) {
+    this.taken.add(id);
+    const i = this.gifts.findIndex((f) => f.id === id);
+    if (i < 0) return;
+    const p = this.gifts[i].mesh.position;
+    if (mine) {
+      this.game.missions.bonusGift(this.gifts[i].look & 1 ? 'time' : 'score');
+      this.game.audio.chime();
+    }
+    this.game.splash.impactPuff(p.x, p.z, 2);
+    this.removeGift(i);
+  }
+
+  removeGift(i) {
+    this.game.scene.remove(this.gifts[i].mesh);
+    this.gifts[i].glow.material.dispose();
+    this.gifts.splice(i, 1);
   }
 
   update(dt, playerPos) {
@@ -211,6 +275,7 @@ export class Santa {
     this.updateGifts(dt);
     this.updateTrail(dt);
     if (!this.active) {
+      if (this.remote) return;
       this.timer -= dt;
       if (this.timer <= 0) this.launch(playerPos);
       return;
@@ -253,8 +318,9 @@ export class Santa {
     }
 
     // Подарки сыплются, пока Санта над районом
+    if (this.remote) return;
     this.giftTimer -= dt;
-    if (this.giftTimer <= 0 && d < 90) {
+    if (this.giftTimer <= 0 && (this.game.net.online ? Math.hypot(this.pos.x, this.pos.z) < 50 : d < 90)) {
       this.giftTimer = 1.8 + Math.random() * 2.2;
       this.dropGift();
     }
@@ -288,23 +354,39 @@ export class Santa {
   }
 
   dropGift() {
-    const mesh = new THREE.Mesh(this.giftGeo, this.giftMats[Math.floor(Math.random() * this.giftMats.length)]);
-    mesh.position.set(this.pos.x + (Math.random() - 0.5) * 3, this.pos.y - 1, this.pos.z + (Math.random() - 0.5) * 3);
+    this.addGift({
+      id: Math.floor(Math.random() * 1e9),
+      x: this.pos.x + (Math.random() - 0.5) * 3,
+      z: this.pos.z + (Math.random() - 0.5) * 3,
+      y0: this.pos.y - 1,
+      look: Math.floor(Math.random() * this.giftMats.length) * 2 + (Math.random() < 0.3 ? 1 : 0), // цвет × 2 + «время»
+      age: 0,
+    });
+  }
+
+  // age — сколько секунд назад сброшен: вошедший в комнату видит подарок там, где он уже есть
+  addGift({ id, x, z, y0, look, age }) {
+    const mesh = new THREE.Mesh(this.giftGeo, this.giftMats[(look >> 1) % this.giftMats.length]);
+    const fall = Math.sqrt(Math.max(0, y0 - 0.35) / 4.9); // время падения
+    const landed = age >= fall;
+    mesh.position.set(x, landed ? 0.3 : y0 - 4.9 * age * age, z);
     mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
     mesh.castShadow = true;
     this.game.scene.add(mesh);
     // Свечение: золотое — очки, голубое — секунды к таймеру заказа
-    const kind = Math.random() < 0.3 ? 'time' : 'score';
+    const kind = look & 1 ? 'time' : 'score';
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: Snow.flakeTexture(), color: kind === 'time' ? 0x6fd0ff : 0xffd24a, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.scale.setScalar(2.4);
     glow.position.y = 0.4;
     mesh.add(glow);
-    this.gifts.push({ mesh, glow, kind, vy: 0, spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), landed: false, life: 0 });
+    this.gifts.push({ id, x, z, y0, look, age, mesh, glow, vy: -9.8 * Math.min(age, fall), spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), landed, life: landed ? age - fall : 0 });
+    if (landed) mesh.rotation.x = mesh.rotation.z = 0;
   }
 
   updateGifts(dt) {
     for (let i = this.gifts.length - 1; i >= 0; i--) {
       const g = this.gifts[i];
+      g.age += dt;
       if (!g.landed) {
         g.vy -= 9.8 * dt;
         g.mesh.position.y += g.vy * dt;
@@ -327,15 +409,14 @@ export class Santa {
         // подбор: подъехать к подарку почти вплотную
         const pp = this.game.player.mesh.position;
         if (g.life < 30 && Math.hypot(g.mesh.position.x - pp.x, g.mesh.position.z - pp.z) < 2.6 && pp.y < 1.5) {
-          this.game.missions.bonusGift(g.kind);
-          this.game.audio.chime();
-          this.game.splash.impactPuff(g.mesh.position.x, g.mesh.position.z, 2);
-          g.life = 99;
+          if (!this.game.net.online) { this.giveGift(g.id, true); continue; }
+          // В комнате спрашиваем сервер, он отдаёт подарок первому
+          if (!(g.asked > this.time)) {
+            g.asked = this.time + 1.5;
+            this.game.net.send({ t: 'gift', i: g.id });
+          }
         }
-        if (g.life > 33) {
-          this.game.scene.remove(g.mesh);
-          this.gifts.splice(i, 1);
-        }
+        if (g.life > 33) this.removeGift(i);
       }
     }
   }

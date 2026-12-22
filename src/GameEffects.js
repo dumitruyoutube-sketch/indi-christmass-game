@@ -124,6 +124,12 @@ export const effectMethods = {
     // Сбитые снеговики: облако снега и глухой шлепок
     for (const h of this.snowmen.events) {
       this.splash.impactPuff(h.x, h.z, h.strength + 3);
+      if (h.remote) {
+        // Сбил другой игрок: слышно, если близко
+        const d = Math.hypot(h.x - pl.mesh.position.x, h.z - pl.mesh.position.z);
+        if (d < 30) this.audio.splash(0.8 * (1 - d / 30));
+        continue;
+      }
       this.audio.splash(0.8);
       this.shake = Math.max(this.shake, 0.05);
     }
