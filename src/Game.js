@@ -287,7 +287,7 @@ export class Game {
     else this.player.update(dt, { heightAt: terrainHeight, paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
     this.updateSpecialCars(dt, isPlow);
     const moved = Math.hypot(this.player.mesh.position.x - this.lastPos.x, this.player.mesh.position.z - this.lastPos.z);
-    this.traffic.playerSpeed = Math.hypot(this.player.vF, this.player.vL);
+    this.net.npc.before(dt);
     this.traffic.update(dt, this.player.mesh.position);
     this.traffic.collidePlayer(this.car);
     this.collideRemoteCars();
@@ -297,6 +297,7 @@ export class Game {
     this.traffic.setHalos(this.dayNight.night > 0.02);
     this.pedestrians.drifts = this.drifts;
     this.pedestrians.update(dt, this.player, this.traffic);
+    this.net.npc.after(dt, this.net);
     for (const p of this.pedestrians.puffs) this.splash.impactPuff(p.x, p.z, p.strength);
     this.pedestrians.puffs.length = 0;
     this.updateEffects(dt);

@@ -97,7 +97,9 @@ export class Traffic {
     this.plowTemplates = PLOW_COLORS.map((c) => bakeCarTemplate(createSnowplow({ bodyColor: c }), 0.5, 1.4, PLOW_SNOW, 'plow'));
     this.puffs = []; // снег из-под отвала снегоуборщиков {x, z, strength} — забирает Game
     this.chaseDist = Infinity; // расстояние до ближайшей полицейской в погоне (для сирены)
-    this.playerSpeed = 0;
+    this.players = []; // все игроки {x, z, speed} — за кем гонится полиция, кого пропускают пешеходы
+    this.remote = false; // true — машины ведёт другой игрок комнаты (NpcSync)
+    this.outbox = []; // удары игрока о чужие NPC {i, a, b} — для ведущего
     this.extra = []; // ещё препятствия {x, z}: машина игрока на стоянке, другие игроки
 
     for (let i = 0; i < count; i++) this.spawn(i);
@@ -106,7 +108,7 @@ export class Traffic {
   spawn(index) {
     // Случайный участок дороги: от перекрёстка p в направлении d до перекрёстка n
     let p, d, n;
-    for (let tries = 0; tries < 50; tries++) {
+    for (let tries = 0; tries < 500; tries++) {
       p = [Math.floor(Math.random() * (GRID + 1)), Math.floor(Math.random() * (GRID + 1))];
       d = DIRS[Math.floor(Math.random() * 4)];
       n = [p[0] + d[0], p[1] + d[1]];
@@ -213,8 +215,45 @@ export class Traffic {
   update(dt, playerPos) {
     this.time += dt;
     this.chaseDist = Infinity;
-    for (const car of this.cars) this.step(car, dt, playerPos);
-    this.collideCars();
+    if (!this.remote) for (const car of this.cars) this.step(car, dt, playerPos);
+    for (const car of this.cars) this.animate(car, dt, playerPos);
+    if (!this.remote) this.collideCars();
+  }
+
+  // Гонится ли полиция: рядом кто-то из игроков едет слишком быстро
+  chasing(car) {
+    const m = car.mesh.position;
+    return this.players.some((q) => q.speed > 10 && Math.hypot(q.x - m.x, q.z - m.z) < 26);
+  }
+
+  // Толчок от машины другого игрока
+  bump(car, kx, kz) {
+    car.knock.x += kx;
+    car.knock.y += kz;
+    car.speed *= 0.5;
+    car.ignoreUntil = this.time + 0.5;
+    car.stuck = 0;
+  }
+
+  // Машины вёл другой игрок: строим маршруты заново от их нынешних мест
+  adopt() {
+    for (const car of this.cars) {
+      const p = car.mesh.position;
+      const f = [Math.cos(car.heading), -Math.sin(car.heading)];
+      const d = DIRS.reduce((a, b) => (b[0] * f[0] + b[1] * f[1] > a[0] * f[0] + a[1] * f[1] ? b : a));
+      // Ближайший перекрёсток, до которого ещё ехать; у края карты — тот, где стоим
+      const k = (v) => THREE.MathUtils.clamp(Math.round(v / PITCH + GRID / 2), 0, GRID);
+      let n = [k(p.x), k(p.z)];
+      const ahead = (nodeX(n[0]) - p.x) * d[0] + (nodeX(n[1]) - p.z) * d[1];
+      if (ahead < APPROACH && inGrid(n[0] + d[0], n[1] + d[1])) n = [n[0] + d[0], n[1] + d[1]];
+      car.node = n;
+      car.dir = d;
+      const left = (nodeX(n[0]) - p.x) * d[0] + (nodeX(n[1]) - p.z) * d[1];
+      car.queue = left > APPROACH + 0.5 ? [{ ...lanePoint(n[0], n[1], d, -APPROACH), turn: false }] : [];
+      car.stuck = 0;
+      car.knock.set(0, 0);
+      this.ensureRoute(car);
+    }
   }
 
   // Столкновения NPC между собой: две окружности на машину, расталкивание и обмен импульсом
@@ -289,18 +328,9 @@ export class Traffic {
         if (car.stopping <= 0) car.stopT = 10 + Math.random() * 14;
       } else target *= 1.25;
     } else if (car.kind === 'police') {
-      const d = Math.hypot(playerPos.x - m.position.x, playerPos.z - m.position.z);
-      if (this.playerSpeed > 10 && d < 26) {
-        target *= 1.6;
-        this.chaseDist = Math.min(this.chaseDist, d);
-      }
+      if (this.chasing(car)) target *= 1.6;
     } else if (car.kind === 'plow') {
       target = Math.min(target, 2.2);
-      car.puffT -= dt;
-      if (car.speed > 0.8 && car.puffT <= 0) {
-        car.puffT = 0.45;
-        this.puffs.push({ x: m.position.x + fx * 1.5, z: m.position.z + fz * 1.5, strength: 2 });
-      }
     }
     if (this.time > car.ignoreUntil && this.blocked(car, fx, fz, playerPos)) target = 0;
 
@@ -322,7 +352,21 @@ export class Traffic {
     }
     m.position.x = nx;
     m.position.z = nz;
+  }
+
+  // Внешний вид по положению и скорости: одинаково для своих и полученных по сети машин
+  animate(car, dt, playerPos) {
+    const m = car.mesh;
     m.rotation.y = car.heading;
+    if (car.kind === 'police' && this.chasing(car)) {
+      this.chaseDist = Math.min(this.chaseDist, Math.hypot(playerPos.x - m.position.x, playerPos.z - m.position.z));
+    } else if (car.kind === 'plow') {
+      car.puffT -= dt;
+      if (car.speed > 0.8 && car.puffT <= 0) {
+        car.puffT = 0.45;
+        this.puffs.push({ x: m.position.x + Math.cos(car.heading) * 1.5, z: m.position.z - Math.sin(car.heading) * 1.5, strength: 2 });
+      }
+    }
 
     // Подвеска: клевок при торможении/разгоне и крен в повороте (кузов качается на пружинах)
     if (dt > 0) {
@@ -370,9 +414,10 @@ export class Traffic {
     const pp = player.mesh.position;
     const pvx = pf[0] * player.vF + Math.sin(player.heading) * player.vL;
     const pvz = pf[1] * player.vF + Math.cos(player.heading) * player.vL;
-    for (const car of this.cars) {
+    const share = this.remote ? 1 : 0.55; // чужую NPC двигать нельзя — отходим сами на всё расстояние
+    this.cars.forEach((car, index) => {
       const m = car.mesh.position;
-      if (Math.abs(m.x - pp.x) > 4 || Math.abs(m.z - pp.z) > 4) continue;
+      if (Math.abs(m.x - pp.x) > 4 || Math.abs(m.z - pp.z) > 4) return;
       const cf = [Math.cos(car.heading), -Math.sin(car.heading)];
       let hit = false;
       for (const po of [off, -off]) {
@@ -388,30 +433,31 @@ export class Traffic {
           if (dist >= min) continue;
           if (dist < 1e-4) { dx = 1; dz = 0; } else { dx /= dist; dz /= dist; }
           const push = min - Math.max(dist, 1e-4);
-          pp.x += dx * push * 0.55;
-          pp.z += dz * push * 0.55;
-          m.x -= dx * push * 0.45;
-          m.z -= dz * push * 0.45;
+          pp.x += dx * push * share;
+          pp.z += dz * push * share;
+          m.x -= dx * push * (1 - share);
+          m.z -= dz * push * (1 - share);
           // Относительная скорость вдоль нормали
           const rel = (pvx - cf[0] * car.speed) * dx + (pvz - cf[1] * car.speed) * dz;
           if (rel < 0) {
             const j = -(1 + 0.35) * rel / 2; // массы равны
             player.applyImpulse(dx * j, dz * j);
-            car.knock.x -= dx * j * 1.2;
-            car.knock.y -= dz * j * 1.2;
-            car.speed *= 0.5;
+            if (!this.remote) this.bump(car, -dx * j * 1.2, -dz * j * 1.2);
+            else if (j > 0.3 && this.time > car.ignoreUntil) {
+              car.ignoreUntil = this.time + 0.15; // не чаще, чем раз в 0.15 с на машину
+              this.outbox.push({ i: index, a: -dx * j * 1.2, b: -dz * j * 1.2 });
+            }
             car.snow = Math.max(0, car.snow - -rel * 0.12);
             player.snow = Math.max(0, player.snow - -rel * 0.12);
-            car.ignoreUntil = this.time + 0.5;
             player.hitStrength = Math.max(player.hitStrength, -rel);
             if (-rel > 1) this.hits.push({ x: (pp.x + m.x) / 2, z: (pp.z + m.z) / 2, strength: -rel, npc: false });
             // Удар в нос/корму разворачивает NPC
-            car.heading += (-(co) * (dx * -cf[1] + dz * cf[0])) * 0.15;
+            if (!this.remote) car.heading += (-(co) * (dx * -cf[1] + dz * cf[0])) * 0.15;
           }
           hit = true;
         }
       }
       if (hit) car.stuck = 0;
-    }
+    });
   }
 }

@@ -2,11 +2,13 @@ import { WebSocketServer } from 'ws';
 
 // Сервер мультиплеера: комнаты по коду, до MAX_PLAYERS человек. Сам игру не считает — проверяет
 // сообщения и пересылает их остальным в комнате. Мир комнаты (район, время суток, погода) задаёт
-// хозяин: первый вошедший; когда он уходит, хозяином становится следующий.
+// хозяин: первый вошедший; когда он уходит, хозяином становится следующий. NPC считает ведущий (sim) —
+// один из игроков с активной вкладкой; его снимки сервер рассылает остальным.
 export const MP_PATH = '/mp';
 const MAX_PLAYERS = 12;
 const MAX_ROOMS = 200;
-const MAX_MSG_PER_SEC = 60;
+const MAX_MSG_PER_SEC = 80;
+const SIM_SILENCE = 3000; // мс без снимков NPC, после которых ведущего меняем
 const CARS = ['bus', 'mini', 'taxi', 'police', 'plow'];
 
 const num = (v, lo, hi, def = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
@@ -43,8 +45,14 @@ function cleanState(s) {
   ];
 }
 
+// Плоский массив целых: ровно по size чисел на каждого NPC
+function cleanInts(a, size, max) {
+  if (!Array.isArray(a) || a.length % size || a.length > size * max) return null;
+  return a.every((v) => Number.isInteger(v) && Math.abs(v) <= 20000) ? a : null;
+}
+
 export function attachRelay(httpServer) {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   const rooms = new Map(); // код → {code, world, host, players: Map(id → player)}
   let nextId = 1;
 
@@ -66,19 +74,33 @@ export function attachRelay(httpServer) {
     let room = rooms.get(code);
     if (!room) {
       if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', text: 'Сервер переполнен' }); return null; }
-      room = { code, world: cleanWorld(m.world, { seed: 1, night: 0, snow: 0.3, wind: 0.15, preset: 1 }), host: 0, players: new Map() };
+      room = { code, world: cleanWorld(m.world, { seed: 1, night: 0, snow: 0.3, wind: 0.15, preset: 1 }), host: 0, sim: 0, npc: null, npcAt: 0, players: new Map() };
       rooms.set(code, room);
     }
     if (room.players.size >= MAX_PLAYERS) { send(ws, { t: 'error', text: 'В комнате нет мест' }); return null; }
     const taken = new Set([...room.players.values()].map((p) => p.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    const p = { ws, room, id: nextId++, slot, name: text(m.name, 16) || 'Игрок', look: cleanLook(m.look), score: 0, s: null };
-    if (!room.host) room.host = p.id;
-    send(ws, { t: 'welcome', id: p.id, slot, room: code, host: room.host, world: room.world, players: [...room.players.values()].map(pub) });
+    const p = { ws, room, id: nextId++, slot, name: text(m.name, 16) || 'Игрок', look: cleanLook(m.look), score: 0, s: null, busy: false, stalled: false };
+    if (!room.host) room.host = room.sim = p.id;
+    if (room.players.size === 1) room.npcAt = Date.now(); // в одиночку ведущий снимков не шлёт
+    send(ws, { t: 'welcome', id: p.id, slot, room: code, host: room.host, sim: room.sim, npc: room.npc, world: room.world, players: [...room.players.values()].map(pub) });
     room.players.set(p.id, p);
     cast(room, { t: 'join', p: pub(p) }, p.id);
+    pickSim(room);
     return p;
+  }
+
+  // Ведущий NPC: нынешний, пока он активен; иначе хозяин или любой активный игрок
+  function pickSim(room) {
+    const able = (p) => p && !p.busy && !p.stalled;
+    const cur = room.players.get(room.sim);
+    if (able(cur)) return;
+    const next = [room.players.get(room.host), ...room.players.values()].find(able) || cur || room.players.values().next().value;
+    if (next.id === room.sim) return;
+    room.sim = next.id;
+    room.npcAt = Date.now();
+    cast(room, { t: 'sim', id: room.sim });
   }
 
   function leave(p) {
@@ -87,6 +109,7 @@ export function attachRelay(httpServer) {
     if (!room.players.size) { rooms.delete(room.code); return; }
     if (room.host === p.id) room.host = room.players.keys().next().value;
     cast(room, { t: 'leave', id: p.id, host: room.host });
+    pickSim(room);
   }
 
   wss.on('connection', (ws) => {
@@ -104,9 +127,23 @@ export function attachRelay(httpServer) {
       if (!m || typeof m !== 'object') return;
       if (!me) { if (m.t === 'join') me = join(ws, m); return; }
       const room = me.room;
+      me.stalled = false;
       if (m.t === 's') {
         const s = cleanState(m.s);
         if (s) { me.s = s; cast(room, { t: 's', id: me.id, s }, me.id); }
+      } else if (m.t === 'npc' && room.sim === me.id) {
+        const c = cleanInts(m.c, 4, 20);
+        const p = cleanInts(m.p, 7, 40);
+        if (!c || !p) return;
+        room.npcAt = Date.now();
+        room.npc = { t: 'npc', c, p };
+        cast(room, room.npc, me.id);
+      } else if (m.t === 'hit' && (m.k === 'car' || m.k === 'ped') && Number.isInteger(m.i)) {
+        const sim = room.players.get(room.sim);
+        if (sim && sim !== me) send(sim.ws, { t: 'hit', k: m.k, i: m.i, a: num(m.a, -15, 15), b: num(m.b, -15, 15) });
+      } else if (m.t === 'busy') {
+        me.busy = !!m.v;
+        pickSim(room);
       } else if (m.t === 'look') {
         me.look = cleanLook(m.look);
         cast(room, { t: 'look', id: me.id, look: me.look }, me.id);
@@ -130,6 +167,14 @@ export function attachRelay(httpServer) {
       ws.ping();
     }
   }, 15000);
-  httpServer.on('close', () => { clearInterval(beat); for (const ws of wss.clients) ws.terminate(); });
+  // Ведущий замолчал (вкладка заснула без предупреждения) — передаём NPC другому
+  const watch = setInterval(() => {
+    for (const room of rooms.values()) {
+      if (room.players.size < 2 || Date.now() - room.npcAt < SIM_SILENCE) continue;
+      room.players.get(room.sim).stalled = true;
+      pickSim(room);
+    }
+  }, 1000);
+  httpServer.on('close', () => { clearInterval(beat); clearInterval(watch); for (const ws of wss.clients) ws.terminate(); });
   return { wss, rooms };
 }

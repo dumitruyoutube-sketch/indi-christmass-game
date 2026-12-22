@@ -76,7 +76,19 @@ function neighbors(n) {
   return out;
 }
 
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const STATES = ['walk', 'wait', 'blocked', 'down'];
+const packNode = (n) => n.i * 16 + n.j * 4 + (n.sx > 0 ? 2 : 0) + (n.sz > 0 ? 1 : 0);
+const unpackNode = (v) => node(Math.min(GRID - 1, v >> 4), (v >> 2) & 3, v & 2 ? 1 : -1, v & 1 ? 1 : -1);
+// Внешность и характер зависят только от номера: в мультиплеере у всех одни и те же люди
+function indexRng(index) {
+  let a = 7919 * (index + 1);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 const _m = new THREE.Matrix4();
 const _base = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
@@ -107,23 +119,28 @@ export class Pedestrians {
     });
     this.active = count; // сколько людей участвует (настройки графики)
     this.puffs = []; // снег из-под лопаты {x, z, strength} — забирает Game
+    this.remote = false; // true — людей ведёт другой игрок комнаты (NpcSync)
+    this.shared = false; // в комнате считаем всех людей, даже если рисуем меньше
+    this.outbox = []; // сбитые нами чужие пешеходы {i, a} — для ведущего
     this.extra = []; // чужие препятствия {x, z, r}: своя машина на стоянке, другие игроки
     this.drifts = null; // Game подставляет сугробы текущего района
     for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2, i === 2));
   }
 
   spawn(index, shoveler = false, claus = false) {
+    const rng = indexRng(index);
+    const pick = (arr) => arr[Math.floor(rng() * arr.length)];
     const from = node(Math.floor(Math.random() * GRID), Math.floor(Math.random() * GRID), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1);
     const p = {
       colors: { coat: pick(COATS), scarf: pick(ACCENT), hat: pick(HATS), hatDark: pick([0x222222, 0x3b2f2f, 0x1f2a44]), hair: pick(HAIR), pants: pick(PANTS), skin: pick(SKIN), white: 0xffffff, santa: 0xc62828, wood: 0x8c5830, metal: 0xb7c0c9, dark: 0x2a1c14, gold: 0xe3b83a },
-      look: { hat: pick(HAT_KINDS), coatLong: Math.random() < 0.4, scarf: Math.random() < 0.75, shovel: false },
+      look: { hat: pick(HAT_KINDS), coatLong: rng() < 0.4, scarf: rng() < 0.75, shovel: false },
       digT: 0, digCool: 6 + Math.random() * 20, lift: 0, snowH: 0, sinkInto: 0, depth: 0, depthT: Math.random() * 0.3, lastSgn: 1,
       from, to: null, prev: null, cross: false, t: 0, len: 1,
-      speed: 0.8 + Math.random() * 0.5,
-      lateral: (Math.random() - 0.5) * 0.7,
+      speed: 0.8 + rng() * 0.5,
+      lateral: (rng() - 0.5) * 0.7,
       heading: 0, phase: Math.random() * 6.28, state: 'walk', timer: 0, down: 0, cool: 0,
       blockT: 0, bypass: 0, bypassCur: 0, dx: 0, dz: 1, blocker: null,
-      x: 0, z: 0, scale: 0.92 + Math.random() * 0.16,
+      x: 0, z: 0, scale: 0.92 + rng() * 0.16,
     };
     // (цвета экземпляра выставляются ниже, после настройки роли)
     const setColors = () => PARTS.forEach((part, k) => {
@@ -164,13 +181,18 @@ export class Pedestrians {
     let chosen = opts[0];
     for (let i = 0; i < opts.length; i++) { r -= weights[i]; if (r <= 0) { chosen = opts[i]; break; } }
     p.to = chosen.to;
-    p.cross = chosen.cross;
-    const a = nodePos(p.from);
-    const b = nodePos(p.to);
-    p.len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    this.measure(p);
     p.t = 0;
     p.blockT = 0;
     p.bypass = 0;
+  }
+
+  // Длина участка и пересекает ли он дорогу
+  measure(p) {
+    const a = nodePos(p.from);
+    const b = nodePos(p.to);
+    p.len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    p.cross = p.from.i !== p.to.i || p.from.j !== p.to.j;
   }
 
   // Положение и курс по текущему отрезку; боковое смещение, чтобы люди не шли строго по одной линии
@@ -198,8 +220,57 @@ export class Pedestrians {
     const mx = (a[0] + b[0]) / 2;
     const mz = (a[1] + b[1]) / 2;
     const near = (x, z) => Math.hypot(x - mx, z - mz) < 8;
-    if (near(player.mesh.position.x, player.mesh.position.z) && Math.hypot(player.vF, player.vL) > 1.5) return true;
+    if (traffic.players.some((q) => near(q.x, q.z) && q.speed > 1.5)) return true;
     return traffic.cars.some((c) => near(c.mesh.position.x, c.mesh.position.z) && c.speed > 0.5);
+  }
+
+  // Снимок для сети: участок пути, доля пути, состояние, обход, курс (у лежащего — куда упал), копает ли
+  pack(p) {
+    const h = p.state === 'down' ? p.fallYaw : p.heading;
+    return [packNode(p.from), packNode(p.to), Math.round(p.t * 1000), STATES.indexOf(p.state), Math.round(p.bypassCur * 100),
+      Math.round(Math.atan2(Math.sin(h), Math.cos(h)) * 100), p.digT > 0 ? 1 : 0];
+  }
+
+  // Принимает снимок; возвращает место и курс для сглаживания
+  unpack(p, a, o) {
+    p.from = unpackNode(a[o]);
+    p.to = unpackNode(a[o + 1]);
+    this.measure(p);
+    p.t = a[o + 2] / 1000;
+    const state = STATES[a[o + 3]] || 'walk';
+    const h = a[o + 5] / 100;
+    if (!(p.predict > 0)) { // только что сбили сами — ждём, пока об этом узнает ведущий
+      if (state === 'down') {
+        if (p.state !== 'down') p.down = 0;
+        p.fallYaw = h;
+      }
+      p.state = state;
+    }
+    p.bypass = p.bypassCur = a[o + 4] / 100;
+    p.digT = a[o + 6] ? 1 : 0;
+    const keep = [p.x, p.z];
+    this.place(p, true);
+    const pos = { x: p.x, z: p.z, h: state === 'down' ? p.heading : h };
+    [p.x, p.z] = keep;
+    return pos;
+  }
+
+  // Людей вёл другой игрок: продолжаем их путь сами
+  adopt() {
+    for (const p of this.people) {
+      p.prev = null;
+      p.timer = 0.4;
+      p.blockT = 0;
+      p.predict = 0;
+      p.digT = p.digT > 0 ? 4 : 0;
+    }
+  }
+
+  knockDown(p, yaw) {
+    p.state = 'down';
+    p.down = 0;
+    p.cool = 6;
+    p.fallYaw = yaw;
   }
 
   // Число активных людей: остальные не обновляются и не рисуются
@@ -233,10 +304,19 @@ export class Pedestrians {
     const fz = -Math.sin(player.heading);
     const speed = player.onFoot ? 0 : Math.hypot(player.vF, player.vL); // пешком людей не сбиваем
 
-    for (let idx = 0; idx < this.active; idx++) {
+    const count = this.shared && !this.remote ? this.people.length : this.active;
+    for (let idx = 0; idx < count; idx++) {
       const p = this.people[idx];
       p.cool -= dt;
-      if (p.state === 'down') {
+      if (this.remote) {
+        // Место и состояние пришли по сети; здесь только снег под ногами и падение
+        p.predict = Math.max(0, (p.predict || 0) - dt);
+        if (p.state === 'down') p.down += dt;
+        else if (p.state === 'walk') {
+          this.snowUnder(p, dt);
+          if (p.digT > 0) this.dig(p, dt);
+        }
+      } else if (p.state === 'down') {
         p.down += dt;
         if (p.down > 4) { p.state = 'walk'; p.down = 0; }
       } else {
@@ -272,18 +352,7 @@ export class Pedestrians {
           }
         } else {
           // Снег под ногами: глубина обновляется раз в ~0.15 с; в сугробе идут медленнее и проваливаются
-          const dr = this.drifts;
-          if (dr) {
-            p.depthT -= dt;
-            if (p.depthT <= 0) {
-              p.depthT = 0.12;
-              const hs = dr.heightAt(p.x, p.z);
-              p.snowH = hs.h;
-              // Рыхлый снег — проваливаемся глубже (по колено), утоптанный держит
-              p.sinkInto = hs.soft * Math.min(hs.h, 0.6) * 0.6;
-            }
-          }
-          p.depth = p.sinkInto;
+          this.snowUnder(p, dt);
           let mul = 1 - 0.55 * Math.min(1, p.sinkInto / 0.3) - 0.2 * Math.min(1, p.snowH / 0.5);
           // Дворник время от времени останавливается копать: идёт медленно и расчищает тротуар перед собой
           if (p.shoveler) {
@@ -296,12 +365,7 @@ export class Pedestrians {
               p.digT -= dt;
               mul = 0.3;
               if (p.cross) p.digT = 0;
-              if (dr) {
-                const sx = p.x + p.dx * 0.8;
-                const sz = p.z + p.dz * 0.8;
-                dr.stamp(sx, sz, 1.0, dt * 5);
-                if (Math.random() < Math.min(1, dt * 4)) this.puffs.push({ x: sx, z: sz, strength: 1.3 });
-              }
+              this.dig(p, dt);
             }
           }
           p.t += (p.speed * mul * dt) / p.len;
@@ -313,14 +377,17 @@ export class Pedestrians {
           }
           this.place(p);
         }
+      }
+      if (p.state !== 'down') {
         // Удар машины игрока (две окружности)
-        if (speed > 1.5 && p.cool <= 0) {
+        if (speed > 1.5 && p.cool <= 0 && idx < this.active) {
           for (const off of [0.55, -0.55]) {
             if (Math.hypot(p.x - (pp.x + fx * off), p.z - (pp.z + fz * off)) < 0.8) {
-              p.state = 'down';
-              p.down = 0;
-              p.cool = 6;
-              p.fallYaw = Math.atan2(p.x - pp.x, p.z - pp.z); // падает по ходу удара
+              this.knockDown(p, Math.atan2(p.x - pp.x, p.z - pp.z)); // падает по ходу удара
+              if (this.remote) {
+                p.predict = 0.8;
+                this.outbox.push({ i: idx, a: p.fallYaw });
+              }
               this.hits.push({ x: p.x, z: p.z, strength: speed });
               break;
             }
@@ -330,6 +397,29 @@ export class Pedestrians {
       this.write(p, idx);
     }
     for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+  }
+
+  // Снег под ногами: в рыхлом проваливаемся глубже (по колено), утоптанный держит
+  snowUnder(p, dt) {
+    if (this.drifts) {
+      p.depthT -= dt;
+      if (p.depthT <= 0) {
+        p.depthT = 0.12;
+        const hs = this.drifts.heightAt(p.x, p.z);
+        p.snowH = hs.h;
+        p.sinkInto = hs.soft * Math.min(hs.h, 0.6) * 0.6;
+      }
+    }
+    p.depth = p.sinkInto;
+  }
+
+  // Дворник расчищает тротуар перед собой
+  dig(p, dt) {
+    if (!this.drifts) return;
+    const sx = p.x + p.dx * 0.8;
+    const sz = p.z + p.dz * 0.8;
+    this.drifts.stamp(sx, sz, 1.0, dt * 5);
+    if (Math.random() < Math.min(1, dt * 4)) this.puffs.push({ x: sx, z: sz, strength: 1.3 });
   }
 
   write(p, idx) {

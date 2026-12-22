@@ -1,9 +1,10 @@
 import { RemotePlayer, slotColor } from './RemotePlayer.js';
 import { saveLook } from './Characters.js';
+import { NpcSync } from './NpcSync.js';
 
 // Мультиплеер: подключение к комнате, отправка своего состояния и другие игроки.
-// Общие для всех: район, время суток, погода (их задаёт хозяин комнаты) и сами игроки.
-// NPC, снег и задания у каждого свои.
+// Общие для всех: район, время суток, погода (их задаёт хозяин комнаты), сами игроки и NPC (NpcSync).
+// Снег и задания у каждого свои.
 const SEND_EVERY = 1 / 15;
 const RETRIES = 5;
 
@@ -29,12 +30,27 @@ export class Multiplayer {
     this.lastState = '';
     this.lastScore = 0;
     this.shown = true;
+    this.npc = new NpcSync(game);
+    this.busy = false; // вкладка свёрнута или открыт каталог: вести NPC не можем
+    document.addEventListener('visibilitychange', () => this.syncBusy());
     const css = document.createElement('style');
     css.textContent = CSS;
     document.head.appendChild(css);
     this.el = document.createElement('div');
     this.el.id = 'mp';
     document.body.appendChild(this.el);
+  }
+
+  syncBusy() {
+    const busy = document.hidden || (!!this.game.menu?.open && this.game.menu.view === 'catalog');
+    if (busy === this.busy || !this.online) return;
+    this.busy = busy;
+    this.send({ t: 'busy', v: busy });
+  }
+
+  setSim(id) {
+    this.game.pedestrians.shared = this.online;
+    this.npc.setRemote(this.online && id !== this.id);
   }
 
   get isHost() { return this.id === this.host; }
@@ -87,6 +103,7 @@ export class Multiplayer {
     for (const r of this.remotes.values()) r.dispose();
     this.remotes.clear();
     this.renderList();
+    this.setSim(0);
   }
 
   send(msg) {
@@ -122,6 +139,9 @@ export class Multiplayer {
       // Становимся своим человечком рядом со своей машиной
       g.setOnFoot(true);
       if (!this.applyWorld(m.world)) g.placePlayer();
+      this.busy = false;
+      this.setSim(m.sim);
+      if (m.npc) this.npc.receive(m.npc);
       this.setStatus(`Вы в комнате ${m.room}`);
       this.renderList();
       if (g.menu.open && g.menu.view === 'mp') g.menu.close();
@@ -135,6 +155,9 @@ export class Multiplayer {
       this.host = m.host;
       this.renderList();
     } else if (m.t === 'world') this.applyWorld(m.world);
+    else if (m.t === 'npc') this.npc.receive(m);
+    else if (m.t === 'sim') this.setSim(m.id);
+    else if (m.t === 'hit') this.npc.hit(m);
     else if (!r) return;
     else if (m.t === 's') r.push(m.s);
     else if (m.t === 'look') r.avatar.setLook(m.look);
@@ -193,6 +216,7 @@ export class Multiplayer {
 
   update(dt) {
     if (!this.online) return;
+    this.syncBusy();
     for (const p of this.remotes.values()) p.update(dt);
     this.sendT -= dt;
     if (this.sendT <= 0) {

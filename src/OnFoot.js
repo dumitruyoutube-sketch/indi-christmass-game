@@ -83,6 +83,11 @@ export const onFootMethods = {
     const own = this.car;
     if (this.player.onFoot) cars.push({ x: own.mesh.position.x, z: own.mesh.position.z, heading: own.heading, vx: 0, vz: 0 });
     this.traffic.extra = [...cars, ...people];
+    const pl = this.player;
+    this.traffic.players = [
+      { x: pl.mesh.position.x, z: pl.mesh.position.z, speed: Math.hypot(pl.vF, pl.vL) },
+      ...cars.map((c) => ({ x: c.x, z: c.z, speed: Math.hypot(c.vx, c.vz) })),
+    ];
     const circles = people.map((p) => ({ x: p.x, z: p.z, r: 0.5 }));
     for (const c of cars) {
       if (Math.hypot(c.vx, c.vz) > 1.2) continue;
