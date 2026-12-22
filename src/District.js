@@ -326,8 +326,35 @@ export function createChurch(rng, opts = {}) {
     const ry = fx ? fx * (Math.PI / 2) : fz > 0 ? 0 : Math.PI;
     stone.add(archGeometry(1.05, 2.0, 0.12), STONE_LIGHT, px, th - 2.0, pz, ry);
     stone.add(archGeometry(0.78, 1.75, 0.16), DARK, px, th - 1.97, pz, ry);
+    if (fz > 0) continue; // на фасаде проём открыт — там висит колокол
     for (let k = 0; k < 4; k++) stone.box(fz ? 0.8 : 0.08, 0.05, fz ? 0.08 : 0.8, px + fx * 0.1, th - 1.7 + k * 0.28, pz + fz * 0.1, STONE_LIGHT);
   }
+
+  // Колокол в проёме фасада: балка с кронштейнами и качающийся колокол (swing вращается вокруг оси Z)
+  const bellRoot = new THREE.Group();
+  bellRoot.position.set(0, th - 0.78, front + 0.3);
+  const bronze = toon(0xb8862f);
+  const ironMat = toon(0x2a2a2e);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.62), toon(0x4b2e1e)); // ось качания смотрит вглубь башни
+  beam.position.z = -0.15;
+  bellRoot.add(beam);
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.06), ironMat); // плита крепления у стены
+  post.position.z = -0.3;
+  bellRoot.add(post);
+  const swing = new THREE.Group();
+  const profile = [[0.0, 0.0], [0.1, 0.0], [0.13, -0.08], [0.16, -0.3], [0.22, -0.5], [0.33, -0.7], [0.36, -0.76], [0.3, -0.76], [0.26, -0.66], [0.17, -0.45], [0.11, -0.2], [0.0, -0.12]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const bellMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 14), bronze);
+  bellMesh.position.y = -0.1;
+  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.1), ironMat);
+  yoke.position.y = -0.06;
+  const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), ironMat);
+  clapper.position.y = -0.82;
+  swing.add(bellMesh, yoke, clapper);
+  bellRoot.add(swing);
+  bellRoot.userData.bellRoot = true;
+  bellRoot.traverse((o) => { if (o.isMesh) o.userData.keep = true; }); // не склеивать со статикой
+  g.add(bellRoot);
 
   // Зубчатый парапет, пинакли и восьмигранный шпиль с крестом
   const pTop = th;
@@ -384,7 +411,7 @@ export function createChurch(rng, opts = {}) {
   g.position.z = -(extFront - d / 2) / 2;
   pivot.add(g);
   pivot.userData.height = pTop + 0.2 + spireH + 1.1;
-  return { group: pivot, footprintW: w + 1.0, footprintD: d / 2 + extFront + 0.2 };
+  return { group: pivot, footprintW: w + 1.0, footprintD: d / 2 + extFront + 0.2, bell: { root: bellRoot, swing } };
 }
 
 // Геометрия с цветом по вершинам для светящегося материала окон (Details)
@@ -435,14 +462,16 @@ function mergeStatic(root, cell = 40) {
   const buckets = new Map();
   const lights = [];
   const ponds = [];
+  const kept = [];
   const sprites = [];
   const pos = new THREE.Vector3();
 
   root.traverse((o) => {
     if (o.isLight) lights.push(o);
     if (o.isSprite) { sprites.push(o); return; }
+    if (o.userData.bellRoot) kept.push(o);
     if (o.userData.isPond) { ponds.push(o); return; } // пруды склеивать нельзя
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.keep) return;
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     // Простые toon-материалы (без текстур/шейдеров) запекаем в вершинные цвета: все они делят
@@ -482,6 +511,7 @@ function mergeStatic(root, cell = 40) {
   }
   lights.forEach((l) => merged.add(l));
   ponds.forEach((p) => merged.add(p));
+  kept.forEach((b) => merged.attach(b)); // колокола остаются живыми объектами
   sprites.forEach((s) => merged.attach(s)); // attach сохраняет мировое положение
   disposeDistrict(root);
   return merged;
@@ -829,7 +859,7 @@ export function generateDistrict(seed) {
     // Крупное здание на весь квартал: особняк, многоэтажка или церковь
     if (types[index] === 'big') {
       const kind = rng();
-      let big, fw, fd, bigHouse = null, isChurch = false;
+      let big, fw, fd, bigHouse = null, isChurch = false, churchBell = null;
       if (kind < 0.4) {
         const h = createFachwerkHouse(rng, {
           width: 6.5 + rng() * 2,
@@ -856,6 +886,7 @@ export function generateDistrict(seed) {
         const c = createChurch(rng);
         big = c.group;
         isChurch = true;
+        churchBell = c.bell;
         fw = c.footprintW;
         fd = c.footprintD;
       }
@@ -866,7 +897,7 @@ export function generateDistrict(seed) {
       big.position.set(bx + (rng() - 0.5) * 0.4, 0, bz + (rng() - 0.5) * 0.4);
       big.rotation.y = (quarter * Math.PI) / 2;
       group.add(big);
-      if (isChurch) churches.push({ x: big.position.x, z: big.position.z, h: big.userData.height * kb });
+      if (isChurch) churches.push({ x: big.position.x, z: big.position.z, h: big.userData.height * kb, bell: churchBell });
       addHouseSource(big.position.x, big.position.z, quarter * Math.PI / 2, fd * kb);
       addDoor(big.position.x, big.position.z, quarter * Math.PI / 2, (fd * kb) / 2);
       const odd = quarter % 2 === 1;

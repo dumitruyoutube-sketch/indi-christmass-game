@@ -11,7 +11,7 @@ export class Bells {
   }
 
   setChurches(list) {
-    this.churches = list.map((c, i) => ({ ...c, pitch: [174.6, 196, 220, 233.1][i % 4] }));
+    this.churches = list.map((c, i) => ({ ...c, pitch: [174.6, 196, 220, 233.1][i % 4], ang: 0, vel: 0, dir: 1 }));
     this.queue.length = 0;
   }
 
@@ -33,8 +33,18 @@ export class Bells {
     }
     while (this.queue.length && this.queue[0].t <= this.clock) {
       const { church } = this.queue.shift();
+      church.vel += 0.6 * church.dir; // удар раскачивает колокол в очередную сторону
+      church.dir = -church.dir;
       const d = Math.hypot(church.x - pos.x, church.z - pos.z);
       this.game.audio.bell(0.2 / (1 + (d / 35) ** 2), church.pitch);
+    }
+    // Колокол — маятник с небольшим затуханием
+    for (const c of this.churches) {
+      if (!c.bell || (c.ang === 0 && c.vel === 0)) continue;
+      c.vel += (-2.4 * c.ang - 0.3 * c.vel) * dt;
+      c.ang += c.vel * dt;
+      if (Math.abs(c.ang) < 0.002 && Math.abs(c.vel) < 0.01) c.ang = c.vel = 0;
+      c.bell.swing.rotation.z = c.ang;
     }
     this.ringing = this.queue.length;
   }
