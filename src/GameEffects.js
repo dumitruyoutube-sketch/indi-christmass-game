@@ -30,7 +30,7 @@ export const effectMethods = {
   // Удар о дом со стороны ската: снег съезжает, падает и засыпает всё внизу, на земле остаётся новый сугроб
   updateAvalanches() {
     const pl = this.player;
-    const hits = pl.wallHits;
+    const hits = this.car.wallHits;
     for (const h of hits) {
       const info = this.roofSnow.trigger(h.house, h.nx, h.nz);
       if (!info) continue;
@@ -61,7 +61,7 @@ export const effectMethods = {
 
   // Снег на крышах: копится на стоянке, сдувается ветром при езде, слетает при ударах
   updateCarSnow(dt) {
-    const pl = this.player;
+    const pl = this.car;
     const ppos = pl.mesh.position;
     const blow = (mesh, speed, heading, amount, hy) => {
       // Ветер срывает снежную пыль с крыши назад
@@ -139,7 +139,7 @@ export const effectMethods = {
     const speed = Math.hypot(pl.vF, pl.vL);
     const pos = pl.mesh.position;
     this.splashTimer -= dt;
-    if (speed > 1.5 && pos.y <= pl.groundY + 0.05) {
+    if (!pl.onFoot && speed > 1.5 && pos.y <= pl.groundY + 0.05) {
       const c = Math.cos(pl.heading), s = -Math.sin(pl.heading);
       const rx = Math.sin(pl.heading), rz = Math.cos(pl.heading);
       let wet = false;

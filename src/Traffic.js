@@ -98,6 +98,7 @@ export class Traffic {
     this.puffs = []; // снег из-под отвала снегоуборщиков {x, z, strength} — забирает Game
     this.chaseDist = Infinity; // расстояние до ближайшей полицейской в погоне (для сирены)
     this.playerSpeed = 0;
+    this.extra = []; // ещё препятствия {x, z}: машина игрока на стоянке, другие игроки
 
     for (let i = 0; i < count; i++) this.spawn(i);
   }
@@ -356,7 +357,7 @@ export class Traffic {
       const lateral = Math.abs(rx * -fz + rz * fx);
       return lateral < 1.3;
     };
-    if (check(playerPos.x, playerPos.z)) return true;
+    if (check(playerPos.x, playerPos.z) || this.extra.some((e) => check(e.x, e.z))) return true;
     return this.cars.some((o) => o !== car && check(o.mesh.position.x, o.mesh.position.z));
   }
 

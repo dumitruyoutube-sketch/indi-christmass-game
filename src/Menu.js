@@ -2,6 +2,7 @@ import { CATEGORIES, ENTRIES, CatalogView } from './Catalog.js';
 import { PRESETS } from './Weather.js';
 import { PLAYER_CARS } from './Player.js';
 import { createGraphicsPanel } from './Graphics.js';
+import { MultiplayerPanel, MP_CSS } from './MultiplayerPanel.js';
 
 // Меню по Esc: пауза, каталог объектов, быстрые настройки.
 // Пока меню открыто, игра стоит; в каталоге модели рисуются тем же renderer'ом в область просмотра.
@@ -91,7 +92,7 @@ export class Menu {
     this.current = null;
 
     const style = document.createElement('style');
-    style.textContent = CSS;
+    style.textContent = CSS + MP_CSS;
     document.head.appendChild(style);
 
     const root = document.createElement('div');
@@ -101,6 +102,7 @@ export class Menu {
       <div class="main">
         <h1>Пауза</h1>
         <button class="primary" data-act="resume">Продолжить (Esc)</button>
+        <button data-act="mp">Мультиплеер и человечек</button>
         <button data-act="catalog">Каталог объектов</button>
         <button data-act="newdistrict">Новый район (R)</button>
         <div class="weather">
@@ -113,7 +115,7 @@ export class Menu {
         <button data-act="car">Машина: —</button>
         <button data-act="sound">Звук: вкл (M)</button>
         <button data-act="daynight">Ночь / день (N)</button>
-        <div class="help">W/S — газ и тормоз · A/D — руль · Shift — ручник · Пробел — прыжок<br>Мышь (зажать) — вращать камеру, колесо — дистанция · H — гудок</div>
+        <div class="help">W/S — газ и тормоз · A/D — руль · Shift — ручник, пешком бег · Пробел — прыжок · E — выйти из машины / сесть<br>Мышь (зажать) — вращать камеру, колесо — дистанция · H — гудок, пешком помахать</div>
       </div>
       <div class="catalog">
         <header>
@@ -137,6 +139,8 @@ export class Menu {
     this.root = root;
     this.gfxPanel = createGraphicsPanel(game, () => this.showMain());
     root.appendChild(this.gfxPanel);
+    this.mpPanel = new MultiplayerPanel(game, this);
+    root.appendChild(this.mpPanel.el);
     this.viewEl = root.querySelector('.view');
     this.nameEl = root.querySelector('.info h4');
     this.descEl = root.querySelector('.info p');
@@ -161,10 +165,11 @@ export class Menu {
       else if (act === 'catalog') this.openCatalog();
       else if (act === 'back') this.showMain();
       else if (act === 'graphics') { this.view = 'gfx'; this.gfxPanel.sync(); this.root.classList.add('gfx-open'); }
-      else if (act === 'newdistrict') { this.game.buildDistrict(Math.floor(Math.random() * 1e9)); this.close(); }
+      else if (act === 'mp') this.openMultiplayer();
+      else if (act === 'newdistrict') { this.game.newDistrict(); this.close(); }
       else if (act === 'car') {
         const keys = Object.keys(PLAYER_CARS);
-        const p = this.game.player;
+        const p = this.game.car;
         p.setCar(keys[(keys.indexOf(p.carKind) + 1) % keys.length]);
         this.refresh();
       } else if (act === 'sound') { this.game.hudMute(this.game.audio.toggleMute()); this.refresh(); }
@@ -217,7 +222,7 @@ export class Menu {
       }
       if (e.code !== 'Escape' || e.repeat) return;
       if (!this.open) this.openMenu();
-      else if (this.view === 'catalog' || this.view === 'gfx') this.showMain();
+      else if (this.view !== 'main') this.showMain();
       else this.close();
     });
   }
@@ -237,17 +242,19 @@ export class Menu {
     const el = document.getElementById('mis');
     if (el) el.style.display = on ? '' : 'none';
     if (this.game.minimap) this.game.minimap.setVisible(on);
+    this.game.net.setHud(on);
   }
 
   refresh() {
     this.syncWeather();
-    this.root.querySelector('[data-act="car"]').textContent = `Машина: ${PLAYER_CARS[this.game.player.carKind].name}`;
+    this.root.querySelector('[data-act="car"]').textContent = `Машина: ${PLAYER_CARS[this.game.car.carKind].name}`;
     this.soundBtn.textContent = `Звук: ${this.game.audio.muted ? 'выкл' : 'вкл'} (M)`;
   }
 
   openMenu() {
     this.open = true;
     const g = this.game;
+    g.input.enabled = false;
     g.input.keys.clear(); // отпущенные при паузе клавиши не должны «залипнуть»
     g.camDrag = false;
     this.refresh();
@@ -259,15 +266,24 @@ export class Menu {
   close() {
     if (this.view === 'catalog') this.leaveCatalog();
     this.open = false;
-    this.root.classList.remove('open', 'catalog-open');
+    this.root.classList.remove('open', 'catalog-open', 'gfx-open', 'mp-open');
+    if (this.root.contains(document.activeElement)) document.activeElement.blur(); // пробел в игре не должен жать кнопку меню
     this.setHud(true);
+    this.game.input.enabled = true;
     this.game.input.keys.clear();
   }
 
   showMain() {
     if (this.view === 'catalog') this.leaveCatalog();
     this.view = 'main';
-    this.root.classList.remove('catalog-open', 'gfx-open');
+    this.root.classList.remove('catalog-open', 'gfx-open', 'mp-open');
+  }
+
+  openMultiplayer() {
+    if (!this.open) this.openMenu();
+    this.view = 'mp';
+    this.root.classList.add('mp-open');
+    this.mpPanel.sync();
   }
 
   openCatalog() {

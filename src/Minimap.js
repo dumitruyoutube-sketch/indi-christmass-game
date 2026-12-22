@@ -172,6 +172,8 @@ export class Minimap {
         ctx.fill();
         ctx.stroke();
       };
+      if (g.player.onFoot) mark(g.car.mesh.position.x, g.car.mesh.position.z, '#1d6bff', false); // своя машина
+      if (g.net) for (const r of g.net.remotes.values()) if (r.ready) mark(r.x, r.z, r.color, false);
       if (mis.state === 'return' || mis.state === 'pickup') mark(mis.depot.x, mis.depot.z, '#37d06a', true);
       for (const t of mis.targets) mark(t.door.zx, t.door.zz, '#ffc623', true);
     }

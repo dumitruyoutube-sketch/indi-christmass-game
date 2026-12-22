@@ -2,7 +2,8 @@
 export class Input {
   constructor() {
     this.keys = new Set();
-    window.addEventListener('keydown', (e) => this.keys.add(e.code));
+    this.enabled = true; // в меню клавиши не управляют игрой
+    window.addEventListener('keydown', (e) => { if (this.enabled) this.keys.add(e.code); });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
   }

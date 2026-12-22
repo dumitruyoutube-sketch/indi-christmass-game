@@ -30,6 +30,10 @@ import { Bells } from './Bells.js';
 import { loadSettings, saveSettings, applyGraphics, FpsCounter } from './Graphics.js';
 import { effectMethods } from './GameEffects.js';
 import { cameraMethods } from './CameraRig.js';
+import { onFootMethods } from './OnFoot.js';
+import { Walker } from './Walker.js';
+import { loadLook } from './Characters.js';
+import { Multiplayer } from './Multiplayer.js';
 
 const GROUND_SIZE = 140;
 
@@ -96,9 +100,10 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       this.audio.start(); // звук можно включить только после действия пользователя
       if (e.repeat || this.menu?.open) return;
-      if (e.code === 'KeyR') this.buildDistrict(Math.floor(Math.random() * 1e9));
+      if (e.code === 'KeyR') this.newDistrict();
+      else if (e.code === 'KeyE') this.toggleCar();
       else if (e.code === 'KeyM') this.hudMute(this.audio.toggleMute());
-      else if (e.code === 'KeyH' && this.player.carKind !== 'police') this.audio.horn();
+      else if (e.code === 'KeyH') this.greet();
       else if (e.code === 'KeyB') this.weather.cycle();
       else if (e.code === 'KeyF') {
         this.gfx.fps = !this.gfx.fps;
@@ -145,8 +150,12 @@ export class Game {
     this.scene.add(ground);
 
 
-    this.player = new Player(this.input, GROUND_SIZE);
-    this.scene.add(this.player.mesh);
+    // car — машина игрока, walker — он сам; player указывает на того, кем управляем сейчас
+    this.car = new Player(this.input, GROUND_SIZE);
+    this.walker = new Walker(this.input, GROUND_SIZE, loadLook());
+    this.player = this.car;
+    this.scene.add(this.car.mesh, this.walker.mesh);
+    this.net = new Multiplayer(this);
 
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh);
@@ -207,19 +216,17 @@ export class Game {
     this.roadPuddles.hide.push(this.snow.points, this.splash.points, this.tracks.mesh, this.stars.group);
     this.scene.add(this.district.group);
     this.bells.setChurches(this.district.churches);
-    this.player.colliders = this.district.colliders;
+    this.car.colliders = this.walker.colliders = this.district.colliders;
     if (this.snowmen) this.snowmen.dispose();
     this.snowmen = new Snowmen(this.scene, this.district.snowmen, createSnowman);
     if (this.drifts) this.drifts.dispose();
     this.drifts = new Drifts(this.scene, this.district.drifts);
     if (this.roofSnow) this.roofSnow.dispose();
     this.roofSnow = new RoofSnow(this.scene, this.district.houses, this.splash);
-    this.player.reset();
+    this.placePlayer();
     if (!this.missions) this.missions = new Missions(this);
     this.missions.setDistrict(this.district);
     this.roadPuddles.hide.push(this.missions.group);
-    this.camYaw = 0;
-    this.camUser = 0;
     this.tracks.clear();
 
     if (!this.hud) {
@@ -235,7 +242,7 @@ export class Game {
   }
 
   hudMute(muted) {
-    this.hud.textContent = `Esc — меню · цель: развозить подарки · W/S — газ/тормоз, A/D — руль, Shift — ручник, Пробел — прыжок, мышь (зажать) — камера, H — гудок, M — звук ${muted ? 'выкл' : 'вкл'}, N — ${this.dayNight && this.dayNight.target ? 'день' : 'ночь'}, R — новый район (seed ${this.seed})`;
+    this.hud.textContent = `Esc — меню · цель: развозить подарки · W/S — газ/тормоз, A/D — руль, Shift — ручник/бег, Пробел — прыжок, мышь (зажать) — камера, E — выйти/сесть, H — гудок/привет, M — звук ${muted ? 'выкл' : 'вкл'}, N — ${this.dayNight && this.dayNight.target ? 'день' : 'ночь'}, R — новый район (seed ${this.seed})`;
   }
 
   // Враг появляется на случайной позиции не ближе 10 единиц от игрока
@@ -274,12 +281,16 @@ export class Game {
       this.drifts.depthAt(pp.x - pcos * 0.6, pp.z - psin * 0.6)
     );
     const isPlow = this.player.carKind === 'plow';
-    this.player.update(dt, { heightAt: terrainHeight, paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
+    this.net.update(dt);
+    this.updateObstacles();
+    if (this.player.onFoot) this.updateOnFoot(dt);
+    else this.player.update(dt, { heightAt: terrainHeight, paved: isPaved(pp.x, pp.z), wet: inPuddle(this.roadPuddles.list, pp.x, pp.z), drift: isPlow ? drift * 0.3 : drift });
     this.updateSpecialCars(dt, isPlow);
     const moved = Math.hypot(this.player.mesh.position.x - this.lastPos.x, this.player.mesh.position.z - this.lastPos.z);
     this.traffic.playerSpeed = Math.hypot(this.player.vF, this.player.vL);
     this.traffic.update(dt, this.player.mesh.position);
-    this.traffic.collidePlayer(this.player);
+    this.traffic.collidePlayer(this.car);
+    this.collideRemoteCars();
     this.snowmen.update(dt, this.player, this.district.colliders);
     this.santa.update(dt, this.player.mesh.position);
     this.bells.update(dt, this.player.mesh.position);
@@ -289,7 +300,7 @@ export class Game {
     for (const p of this.pedestrians.puffs) this.splash.impactPuff(p.x, p.z, p.strength);
     this.pedestrians.puffs.length = 0;
     this.updateEffects(dt);
-    this.tracks.update(dt, this.player.mesh, this.player.mesh.position.y <= this.player.groundY + 0.02, isPaved);
+    this.tracks.update(dt, this.car.mesh, this.car.mesh.position.y <= this.car.groundY + 0.02, isPaved);
     this.audio.update(dt, this.player.speedRatio, this.player.mesh.position.y > this.player.groundY + 0.05);
 
     for (const enemy of this.enemies) {
@@ -347,7 +358,12 @@ export class Game {
     this.adaptTimer = 0;
     this.renderer.setAnimationLoop(() => {
       const raw = this.clock.getDelta();
-      if (this.menu.open) { this.menu.frame(Math.min(raw, 0.1)); return; }
+      // На паузе мир стоит, но в мультиплеере жизнь идёт и за открытым меню
+      if (this.menu.open && !(this.net.online && this.menu.view !== 'catalog')) {
+        this.net.update(Math.min(raw, 0.1));
+        this.menu.frame(Math.min(raw, 0.1));
+        return;
+      }
       this.update(Math.min(raw, 0.1));
       this.minimap.update(Math.min(raw, 0.1));
       this.render();
@@ -381,4 +397,4 @@ export class Game {
   }
 }
 
-Object.assign(Game.prototype, effectMethods, cameraMethods);
+Object.assign(Game.prototype, effectMethods, cameraMethods, onFootMethods);

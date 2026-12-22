@@ -107,6 +107,7 @@ export class Pedestrians {
     });
     this.active = count; // сколько людей участвует (настройки графики)
     this.puffs = []; // снег из-под лопаты {x, z, strength} — забирает Game
+    this.extra = []; // чужие препятствия {x, z, r}: своя машина на стоянке, другие игроки
     this.drifts = null; // Game подставляет сугробы текущего района
     for (let i = 0; i < count; i++) this.people.push(this.spawn(i, i < 2, i === 2));
   }
@@ -216,7 +217,9 @@ export class Pedestrians {
       const fz = -Math.sin(heading);
       for (const off of [0.75, 0, -0.75]) out.push({ x: m.position.x + fx * off, z: m.position.z + fz * off, r: 0.8 });
     };
-    add(player.mesh, player.heading, Math.hypot(player.vF, player.vL) > 1.2);
+    if (player.onFoot) out.push({ x: player.mesh.position.x, z: player.mesh.position.z, r: 0.5 });
+    else add(player.mesh, player.heading, Math.hypot(player.vF, player.vL) > 1.2);
+    out.push(...this.extra);
     for (const c of traffic.cars) add(c.mesh, c.mesh.rotation.y, c.speed > 0.6);
     return out;
   }
@@ -228,7 +231,7 @@ export class Pedestrians {
     const pp = player.mesh.position;
     const fx = Math.cos(player.heading);
     const fz = -Math.sin(player.heading);
-    const speed = Math.hypot(player.vF, player.vL);
+    const speed = player.onFoot ? 0 : Math.hypot(player.vF, player.vL); // пешком людей не сбиваем
 
     for (let idx = 0; idx < this.active; idx++) {
       const p = this.people[idx];
@@ -401,7 +404,8 @@ export function createPedestrian(colors = {}, stride = 0.5, look = {}) {
       const [px, py, pz] = part.pivot;
       mesh.geometry.translate(-px, -py, -pz);
       mesh.position.set(px, py, pz);
-      mesh.rotation.x = stride * part.swing;
+      mesh.rotation.x = stride * (part.swing || 0);
+      mesh.userData = { limb: true, key: part.key, swing: part.swing || 0 }; // для анимации (Avatar)
       // С лопатой: руки держат её перед собой, dig (-0.5..0.5) — фаза взмаха
       if (L.shovel) {
         const dig = L.dig || 0;

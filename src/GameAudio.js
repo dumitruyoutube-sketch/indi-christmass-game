@@ -302,7 +302,7 @@ export class GameAudio {
     this.engineOsc1.frequency.setTargetAtTime(f, t, 0.05);
     this.engineOsc2.frequency.setTargetAtTime(f * 1.01, t, 0.05);
     this.engineFilter.frequency.setTargetAtTime(280 + this.rpm * 900, t, 0.05);
-    this.engineGain.gain.setTargetAtTime(0.06 + this.rpm * 0.1, t, 0.08);
+    this.engineGain.gain.setTargetAtTime(this.engineOff ? 0 : 0.06 + this.rpm * 0.1, t, 0.08);
     this.lfo.frequency.setTargetAtTime(9 + this.rpm * 14, t, 0.1);
     this.roadGain.gain.setTargetAtTime(airborne ? 0 : speed * 0.05, t, 0.08);
   }

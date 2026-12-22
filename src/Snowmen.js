@@ -90,7 +90,7 @@ export class Snowmen {
           const dz = it.spot.z - cz;
           const dist = Math.hypot(dx, dz);
           if (dist >= BODY_R + R) continue;
-          if (speed > SMASH_SPEED) {
+          if (speed > (player.onFoot ? 4 : SMASH_SPEED)) {
             this.smash(it, vx, vz, speed);
             player.vF *= 0.9;
             player.vL *= 0.9;

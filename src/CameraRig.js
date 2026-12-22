@@ -18,9 +18,9 @@ export const cameraMethods = {
 
     const a = this.camYaw + this.camUser;
     const cp = Math.cos(this.camPitch);
-    const dist = this.camDist + Math.min(2, Math.abs(pl.vF) * 0.08); // на скорости камера отъезжает
+    const dist = this.camDist * (pl.onFoot ? 0.5 : 1) + Math.min(2, Math.abs(pl.vF) * 0.08); // на скорости камера отъезжает
     const origin = this.cameraOrigin.copy(target);
-    origin.y += 1.0;
+    origin.y += pl.onFoot ? 0.8 : 1.0;
     const dir = this.cameraDir.set(-Math.cos(a) * cp * dist, Math.sin(this.camPitch) * dist, Math.sin(a) * cp * dist);
 
     // Здание между машиной и камерой — подтягиваем камеру к машине
@@ -40,7 +40,7 @@ export const cameraMethods = {
       this.camera.position.z += (Math.random() - 0.5) * this.shake;
     }
     // Смотрим чуть впереди машины, чтобы видеть дорогу
-    this.camera.lookAt(target.x + Math.cos(pl.heading) * 1.5, target.y + 0.9, target.z - Math.sin(pl.heading) * 1.5);
+    this.camera.lookAt(target.x + Math.cos(pl.heading) * 1.5, target.y + (pl.onFoot ? 0.75 : 0.9), target.z - Math.sin(pl.heading) * 1.5);
     const fov = 58 + Math.min(10, Math.abs(pl.vF) * 0.7);
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 4);
